@@ -674,6 +674,7 @@ class AttendanceController extends Controller
                 'id' => $record->karyawan->id,
                 'name' => $record->karyawan->nama,
                 'nip' => $record->karyawan->nip,
+                'hp' => $record->karyawan->hp,
                 'company' => $record->karyawan->company?->name,
                 'directorate' => $record->karyawan->directorate?->name,
                 'department' => $record->karyawan->department?->name,
@@ -720,7 +721,7 @@ class AttendanceController extends Controller
             ->select('attendance_records.*')
             ->selectSub($monthlyReviewCount, 'monthly_review_count')
             ->with([
-                'karyawan:id,nip,nama,company_id,directorate_id,department_id,jabatan_id',
+                'karyawan:id,nip,nama,hp,company_id,directorate_id,department_id,jabatan_id',
                 'karyawan.company:id,name',
                 'karyawan.directorate:id,name',
                 'karyawan.department:id,name',
@@ -801,7 +802,7 @@ class AttendanceController extends Controller
             ->whereIn('status', ['leave', 'sick', 'permission', 'absent'])
             ->whereHas('karyawan', $employeeFilters)
             ->with([
-                'karyawan:id,nip,nama,company_id,directorate_id,department_id,jabatan_id',
+                'karyawan:id,nip,nama,hp,company_id,directorate_id,department_id,jabatan_id',
                 'karyawan.company:id,name',
                 'karyawan.directorate:id,name',
                 'karyawan.department:id,name',
@@ -919,6 +920,7 @@ class AttendanceController extends Controller
                 'id' => $employee->id,
                 'name' => $employee->nama,
                 'nip' => $employee->nip,
+                'hp' => $employee->hp,
                 'company' => $employee->company?->name,
                 'directorate' => $employee->directorate?->name,
                 'department' => $employee->department?->name,

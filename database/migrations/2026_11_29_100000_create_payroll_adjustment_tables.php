@@ -32,6 +32,10 @@ return new class extends Migration
             $table->date('end_date')->nullable();
             $table->boolean('is_active')->default(true);
             $table->string('notes', 1000)->nullable();
+            $table->char('payout_period', 7)->nullable()->index();
+            $table->string('source_type', 32)->nullable();
+            $table->unsignedBigInteger('source_id')->nullable();
+            $table->string('source_field', 64)->nullable();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->foreignId('updated_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
@@ -39,6 +43,10 @@ return new class extends Migration
             $table->index(['karyawan_id', 'is_active']);
             $table->index(['type', 'is_active']);
             $table->index(['start_date', 'end_date']);
+            $table->unique(
+                ['source_type', 'source_id', 'source_field'],
+                'payroll_adjustment_source_unique',
+            );
         });
 
         Schema::create('payroll_adjustment_applications', function (Blueprint $table) {
@@ -54,12 +62,17 @@ return new class extends Migration
             $table->string('type', 16);
             $table->string('name', 100);
             $table->unsignedBigInteger('amount');
+            $table->string('application_key', 100)->nullable();
             $table->timestamp('applied_at');
             $table->timestamps();
 
             $table->unique(
                 ['payroll_adjustment_id', 'period_month'],
                 'payroll_adjustment_once_per_month_unique',
+            );
+            $table->unique(
+                ['payroll_adjustment_id', 'application_key'],
+                'payroll_adjustment_application_key_unique',
             );
             $table->index(
                 ['payroll_period_id', 'karyawan_id'],

@@ -162,6 +162,13 @@ class EmployeeController extends Controller
             'incompleteEmployees' => $incompleteEmployees,
             'extraColumns' => $this->tableColumns->visibleColumns('employees'),
             'filters' => $filters,
+            'canSendNotifications' => $request->user()->can('send-employee-notifications'),
+            'notificationCampaigns' => $request->user()->can('send-employee-notifications')
+                ? EmployeeNotificationController::recentCampaigns()
+                : [],
+            'notificationAudienceOptions' => [
+                'companies' => $this->companyOptions(),
+            ],
             'filterOptions' => [
                 'companies' => $this->companyOptions(),
                 'directorates' => $this->relatedOptions(

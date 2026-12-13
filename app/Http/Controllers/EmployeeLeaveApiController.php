@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\EmployeeNotification;
 use App\Models\Karyawan;
 use App\Models\LeaveRequest;
 use App\Models\PushSubscription;
@@ -56,6 +57,10 @@ class EmployeeLeaveApiController extends Controller
             'feature_enabled' => $featureEnabled,
             'role' => (int) ($claims['role'] ?? 1),
             'push_public_key' => config('services.web_push.public_key'),
+            'notification_unread_count' => EmployeeNotification::query()
+                ->where('karyawan_id', $employee->id)
+                ->whereNull('read_at')
+                ->count(),
             'types' => collect(LeaveRequest::TYPES)
                 ->map(fn (string $label, string $value): array => compact('value', 'label'))
                 ->values()

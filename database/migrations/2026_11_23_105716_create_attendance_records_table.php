@@ -16,6 +16,7 @@ return new class extends Migration
             $table->unsignedBigInteger('leave_request_id')->nullable()->index();
             $table->date('attendance_date');
             $table->string('status', 32);
+            $table->boolean('is_paid_absence')->default(false);
             $table->string('shift', 16)->nullable();
             $table->string('schedule_profile', 32)->nullable();
             $table->boolean('is_holiday_pay')->default(false);

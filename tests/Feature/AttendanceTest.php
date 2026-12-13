@@ -379,6 +379,7 @@ test('attendance tidak hadir filter includes leave sick permission and employees
     $withoutRecord = Karyawan::factory()->create([
         'nip' => 1002,
         'nama' => 'No Record Employee',
+        'hp' => '081298765432',
         'status_karyawan' => 'PKWT',
     ]);
     Karyawan::factory()->create([
@@ -414,6 +415,7 @@ test('attendance tidak hadir filter includes leave sick permission and employees
             ->where('records.data.0.employee.name', 'Leave Employee')
             ->where('records.data.0.status', 'leave')
             ->where('records.data.1.employee.name', 'No Record Employee')
+            ->where('records.data.1.employee.hp', '081298765432')
             ->where('records.data.1.has_attendance', false)
             ->where('records.data.2.employee.name', 'Sick Employee')
             ->where('records.data.3.employee.name', 'Permission Employee')
@@ -1826,6 +1828,7 @@ test('attendance skips employees without punch and updates an incomplete row inl
     $jabatan = Jabatan::factory()->create(['name' => 'General Worker']);
     $employee = Karyawan::factory()->create([
         'nama' => 'Incomplete Punch Employee',
+        'hp' => '081234567890',
         'department_id' => $department->id,
         'jabatan_id' => $jabatan->id,
     ]);
@@ -1852,6 +1855,7 @@ test('attendance skips employees without punch and updates an incomplete row inl
         ->assertInertia(fn (Assert $page) => $page
             ->has('records.data', 1)
             ->where('records.data.0.employee.name', 'Incomplete Punch Employee')
+            ->where('records.data.0.employee.hp', '081234567890')
             ->where('records.data.0.has_attendance', true)
             ->where('records.data.0.has_missing_punch', true));
 

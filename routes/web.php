@@ -13,6 +13,7 @@ use App\Http\Controllers\Admin\CalendarOverrideController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DeveloperSettingsController;
 use App\Http\Controllers\Admin\EmployeeController;
+use App\Http\Controllers\Admin\EmployeeNotificationController;
 use App\Http\Controllers\Admin\GuideController;
 use App\Http\Controllers\Admin\LeaveRequestController;
 use App\Http\Controllers\Admin\MasterDataController;
@@ -90,6 +91,12 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         ->name('employees.ai-search.export');
     Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
     Route::get('/employees/options', [EmployeeController::class, 'searchOptions'])->name('employees.options');
+    Route::get('/employees/notifications/recipients', [EmployeeNotificationController::class, 'recipients'])
+        ->middleware('can:send-employee-notifications')
+        ->name('employees.notifications.recipients');
+    Route::post('/employees/notifications', [EmployeeNotificationController::class, 'store'])
+        ->middleware('can:send-employee-notifications')
+        ->name('employees.notifications.store');
     Route::get('/employees/{karyawan}', [EmployeeController::class, 'show'])
         ->whereUuid('karyawan')
         ->name('employees.show');

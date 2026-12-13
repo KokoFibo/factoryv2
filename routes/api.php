@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AttendanceApiController;
 use App\Http\Controllers\EmployeeLeaveApiController;
+use App\Http\Controllers\EmployeeNotificationApiController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1/presensi/{source}')
@@ -16,4 +17,8 @@ Route::prefix('v1/presensi/{source}')
         Route::post('/leave/{leaveRequest}/approve', [EmployeeLeaveApiController::class, 'approve']);
         Route::post('/leave/{leaveRequest}/reject', [EmployeeLeaveApiController::class, 'reject']);
         Route::post('/leave/push-subscriptions', [EmployeeLeaveApiController::class, 'subscribe']);
+        Route::get('/notifications', [EmployeeNotificationApiController::class, 'index']);
+        Route::post('/notifications/read-all', [EmployeeNotificationApiController::class, 'readAll']);
+        Route::post('/notifications/{notification}/read', [EmployeeNotificationApiController::class, 'read']);
+        Route::post('/notifications/push-subscriptions', [EmployeeLeaveApiController::class, 'subscribe']);
     });
