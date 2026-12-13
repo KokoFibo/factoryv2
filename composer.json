@@ -12,6 +12,7 @@
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^3.0",
         "league/flysystem-aws-s3-v3": "^3.25.1",
+        "minishlink/web-push": "^11.0.1",
         "spatie/browsershot": "^5.5",
         "tightenco/ziggy": "^2.0"
     },
