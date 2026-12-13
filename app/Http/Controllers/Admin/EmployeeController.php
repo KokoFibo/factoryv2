@@ -395,7 +395,6 @@ class EmployeeController extends Controller
                 'snapshot' => $event->snapshot,
                 'integration_status' => $event->integration_status,
             ]);
-        $undoEvent = $this->employment->latestUndoable($karyawan);
 
         return Inertia::render('Employees/Show', [
             'employee' => $employee,
@@ -403,12 +402,6 @@ class EmployeeController extends Controller
             'files' => $documents['files'],
             'documentsError' => $documents['error'],
             'employmentEvents' => $events,
-            'undoAvailable' => $undoEvent ? [
-                'event_id' => $undoEvent->id,
-                'deadline' => $undoEvent->undo_deadline_at?->toIso8601String(),
-                'from_status' => $undoEvent->from_status,
-                'to_status' => $undoEvent->to_status,
-            ] : null,
             'canMutateEmployment' => $request->user()->can('update', $karyawan),
         ]);
     }
@@ -577,21 +570,6 @@ class EmployeeController extends Controller
                 .($event->integration_response['email'] ?? $request->validated('new_email'))
                 .' sudah aktif dan email berisi password sementara telah dikirim. NIP final: '
                 .($event->integration_response['resolved_nip'] ?? $karyawan->refresh()->nip).'.',
-        ]);
-    }
-
-    public function undoStatus(
-        Request $request,
-        Karyawan $karyawan,
-    ): RedirectResponse {
-        Gate::authorize('update', $karyawan);
-
-        $event = $this->employment->undoLatest($karyawan, $request->user());
-
-        return back()->with('toast', [
-            'type' => 'success',
-            'title' => 'Status karyawan dibatalkan',
-            'message' => $karyawan->refresh()->nama.' dikembalikan ke status '.$event->from_status.'.',
         ]);
     }
 

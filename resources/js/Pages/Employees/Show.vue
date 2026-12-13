@@ -1,11 +1,10 @@
 <script setup>
-import { Head, Link, router, useForm, usePage } from "@inertiajs/vue3";
+import { Head, Link, useForm, usePage } from "@inertiajs/vue3";
 import { computed, ref } from "vue";
 import Dialog from "primevue/dialog";
 import InputText from "primevue/inputtext";
 import Select from "primevue/select";
 import Textarea from "primevue/textarea";
-import { useConfirm } from "primevue/useconfirm";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import EmployeeFileGallery from "@/Components/Admin/EmployeeFileGallery.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
@@ -16,12 +15,10 @@ const props = defineProps({
     files: { type: Array, default: () => [] },
     documentsError: { type: String, default: "" },
     employmentEvents: { type: Array, default: () => [] },
-    undoAvailable: { type: Object, default: null },
     canMutateEmployment: { type: Boolean, default: false },
 });
 
 const page = usePage();
-const confirm = useConfirm();
 const reinstateDialog = ref(false);
 const reinstateFeedback = ref(null);
 const feedbackDismissed = ref(false);
@@ -111,22 +108,6 @@ function dismissReinstateFeedback() {
     feedbackDismissed.value = true;
 }
 
-function undoStatus() {
-    confirm.require({
-        message: `Kembalikan status ${props.employee.nama} ke ${props.undoAvailable?.from_status}? Akses presensi akan diaktifkan kembali tanpa mengirim password baru.`,
-        header: "Batalkan perubahan status?",
-        icon: "pi pi-undo",
-        rejectLabel: "Tutup",
-        acceptLabel: "Undo Status",
-        rejectProps: { severity: "secondary", outlined: true },
-        acceptProps: { severity: "warn" },
-        accept: () => {
-            router.post(route("admin.employees.undo-status", { karyawan: props.employee.uuid }), {}, {
-                preserveScroll: true,
-            });
-        },
-    });
-}
 </script>
 
 <template>
@@ -164,13 +145,6 @@ function undoStatus() {
                         icon="pi pi-user-plus"
                         severity="success"
                         @click="openReinstate"
-                    />
-                    <Button
-                        v-if="canMutateEmployment && undoAvailable"
-                        label="Undo Status"
-                        icon="pi pi-undo"
-                        severity="warn"
-                        @click="undoStatus"
                     />
                 </template>
             </PageHeader>
@@ -278,7 +252,7 @@ function undoStatus() {
                     <div class="px-1">
                         <h2 class="text-base font-bold text-slate-950 dark:text-white">Riwayat Status & Masa Kerja</h2>
                         <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">
-                            Snapshot periode kerja, penempatan, kompensasi, integrasi PresensiDB, dan status undo.
+                            Snapshot periode kerja, penempatan, kompensasi, dan integrasi PresensiDB.
                         </p>
                     </div>
                 </template>
@@ -303,13 +277,7 @@ function undoStatus() {
                                 </p>
                             </div>
                             <div class="text-xs text-slate-500 dark:text-slate-400">
-                                <p v-if="event.undone_at" class="font-semibold text-amber-600">
-                                    Di-undo {{ new Date(event.undone_at).toLocaleString('id-ID') }}
-                                </p>
-                                <p v-else-if="event.undo_deadline_at">
-                                    Undo s.d. {{ new Date(event.undo_deadline_at).toLocaleString('id-ID') }}
-                                </p>
-                                <p class="mt-1">Integrasi: {{ event.integration_status }}</p>
+                                <p>Integrasi: {{ event.integration_status }}</p>
                             </div>
                         </article>
                     </div>
@@ -363,5 +331,6 @@ function undoStatus() {
                 </div>
             </form>
         </Dialog>
+
     </AdminLayout>
 </template>

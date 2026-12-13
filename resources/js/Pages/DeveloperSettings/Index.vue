@@ -12,6 +12,7 @@ import AnnualLeavePolicyPanel from "@/Components/Admin/DeveloperSettings/AnnualL
 import AttendanceCleanupPanel from "@/Components/Admin/DeveloperSettings/AttendanceCleanupPanel.vue";
 import CalendarOverridePanel from "@/Components/Admin/DeveloperSettings/CalendarOverridePanel.vue";
 import LegacySalaryHistoryPanel from "@/Components/Admin/DeveloperSettings/LegacySalaryHistoryPanel.vue";
+import LeaveApproverReassignmentPanel from "@/Components/Admin/DeveloperSettings/LeaveApproverReassignmentPanel.vue";
 import PayrollAdjustmentImportPanel from "@/Components/Admin/DeveloperSettings/PayrollAdjustmentImportPanel.vue";
 import PayrollAttendanceExemptionPanel from "@/Components/Admin/DeveloperSettings/PayrollAttendanceExemptionPanel.vue";
 import RegularWorkSchedulePanel from "@/Components/Admin/DeveloperSettings/RegularWorkSchedulePanel.vue";
@@ -47,6 +48,7 @@ const props = defineProps({
     leavePolicySettings: { type: Object, required: true },
     activeEmployeeCount: { type: Number, required: true },
     bulkLeaveAssignment: { type: Object, required: true },
+    leaveApproverAssignments: { type: Object, required: true },
     annualLeavePolicies: { type: Array, required: true },
 });
 
@@ -691,6 +693,10 @@ function copyMasterData() {
                         </form>
                     </template>
                 </Card>
+            </section>
+
+            <section v-show="section === 'leave-settings'" class="space-y-4">
+                <LeaveApproverReassignmentPanel :assignments="leaveApproverAssignments" />
             </section>
 
             <section v-show="section === 'calendar-overrides'" class="space-y-4">
