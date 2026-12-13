@@ -8,6 +8,8 @@ defineProps({
 
 const emit = defineEmits(["navigate"]);
 const page = usePage();
+const pendingLeaveCount = computed(() => Number(page.props.notifications?.leave_pending_hr || 0));
+const leaveRequestEnabled = computed(() => Boolean(page.props.notifications?.leave_request_enabled));
 
 const navigation = computed(() => {
     const items = [{ label: "Dashboard", routeName: "admin.dashboard", icon: "pi pi-home" }];
@@ -52,9 +54,14 @@ const navigation = computed(() => {
             {
                 label: "Cuti & Izin",
                 routeName: "admin.leave-requests.index",
-                routePattern: "admin.leave-requests.*",
                 icon: "pi pi-calendar-plus",
             },
+            ...(leaveRequestEnabled.value ? [{
+                label: `Approval Cuti${pendingLeaveCount.value ? ` (${pendingLeaveCount.value})` : ""}`,
+                routeName: "admin.leave-requests.pending",
+                icon: "pi pi-bell",
+                hasNotification: pendingLeaveCount.value > 0,
+            }] : []),
             {
                 label: "Bonus & Potongan",
                 routeName: "admin.payroll-adjustments.index",
@@ -114,14 +121,28 @@ const isActive = (item) => (
             :class="[
                 'group relative flex h-10 items-center rounded-xl text-[13px] font-semibold transition',
                 collapsed ? 'justify-center px-0' : 'gap-3 px-3',
-                isActive(item)
-                    ? 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-100 dark:bg-brand-500/10 dark:text-brand-100 dark:ring-brand-500/20'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white',
+                item.hasNotification
+                    ? isActive(item)
+                        ? 'bg-emerald-100 text-emerald-800 ring-1 ring-inset ring-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-200 dark:ring-emerald-500/30'
+                        : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/20'
+                    : isActive(item)
+                        ? 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-100 dark:bg-brand-500/10 dark:text-brand-100 dark:ring-brand-500/20'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white',
             ]"
             @click="emit('navigate')"
         >
-            <span v-if="isActive(item)" class="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-600 dark:bg-brand-300" />
-            <i :class="item.icon" class="text-base" />
+            <span
+                v-if="isActive(item)"
+                class="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full"
+                :class="item.hasNotification ? 'bg-emerald-600 dark:bg-emerald-300' : 'bg-brand-600 dark:bg-brand-300'"
+            />
+            <span class="relative">
+                <i :class="item.icon" class="text-base" />
+                <span
+                    v-if="item.hasNotification"
+                    class="absolute -right-2 -top-1 size-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900"
+                />
+            </span>
             <span v-if="!collapsed" class="truncate">{{ item.label }}</span>
         </Link>
     </nav>

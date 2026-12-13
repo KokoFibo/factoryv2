@@ -10,6 +10,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'karyawan_id',
+    'external_request_id',
+    'source',
+    'status',
     'type',
     'starts_on',
     'ends_on',
@@ -18,6 +21,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'notes',
     'attachment_path',
     'attachment_name',
+    'requested_by_nip',
+    'supervisor_nip',
+    'manager_nip',
+    'rejected_by_role',
+    'rejected_by_nip',
+    'rejection_note',
+    'approved_at',
+    'rejected_at',
     'created_by',
     'updated_by',
     'use_annual_leave',
@@ -34,6 +45,15 @@ class LeaveRequest extends Model
         'permission' => 'Izin',
     ];
 
+    public const STATUSES = [
+        'pending_supervisor' => 'Menunggu Supervisor',
+        'pending_manager' => 'Menunggu Manager',
+        'pending_hr' => 'Menunggu HR',
+        'approved' => 'Disetujui',
+        'rejected' => 'Ditolak',
+        'cancelled' => 'Dibatalkan',
+    ];
+
     protected function casts(): array
     {
         return [
@@ -44,6 +64,12 @@ class LeaveRequest extends Model
             'annual_leave_days' => 'decimal:1',
             'unpaid_absence_days' => 'decimal:1',
             'balance_year' => 'integer',
+            'requested_by_nip' => 'integer',
+            'supervisor_nip' => 'integer',
+            'manager_nip' => 'integer',
+            'rejected_by_nip' => 'integer',
+            'approved_at' => 'datetime',
+            'rejected_at' => 'datetime',
         ];
     }
 
@@ -75,5 +101,10 @@ class LeaveRequest extends Model
     public function updatedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'updated_by');
+    }
+
+    public function approvals(): HasMany
+    {
+        return $this->hasMany(LeaveRequestApproval::class)->orderBy('created_at');
     }
 }

@@ -15,9 +15,12 @@ return new class extends Migration
             $table->date('end_date');
             $table->date('pay_date');
             $table->string('status', 32)->default('draft')->index();
+            $table->char('period_month', 7)->nullable()->index();
             $table->unsignedBigInteger('total_gross')->default(0);
             $table->unsignedBigInteger('total_deductions')->default(0);
             $table->unsignedBigInteger('total_net')->default(0);
+            $table->unsignedBigInteger('total_employer_cost')->default(0);
+            $table->unsignedBigInteger('total_company_cost')->default(0);
             $table->foreignId('processed_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('processed_at')->nullable();
             $table->text('notes')->nullable();

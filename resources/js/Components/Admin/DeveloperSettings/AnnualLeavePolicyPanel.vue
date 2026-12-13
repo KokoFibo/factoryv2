@@ -2,20 +2,16 @@
 import { computed, ref } from "vue";
 import { router, useForm } from "@inertiajs/vue3";
 import { useConfirm } from "primevue/useconfirm";
-import EmployeeAutocomplete from "@/Components/Admin/EmployeeAutocomplete.vue";
 import EmptyState from "@/Components/Admin/EmptyState.vue";
 import FormField from "@/Components/Admin/FormField.vue";
 
 const props = defineProps({
     policies: { type: Array, required: true },
-    balances: { type: Array, required: true },
 });
 
 const confirm = useConfirm();
 const policyDialogVisible = ref(false);
-const balanceDialogVisible = ref(false);
 const editingPolicy = ref(null);
-const selectedEmployee = ref(null);
 const nextYear = computed(() => Math.max(new Date().getFullYear(), ...props.policies.map((policy) => policy.year + 1)));
 
 const policyForm = useForm({
@@ -23,12 +19,6 @@ const policyForm = useForm({
     entitlement_days: 12,
     carry_over_max_days: 0,
     notes: "",
-});
-const balanceForm = useForm({
-    karyawan_id: null,
-    year: new Date().getFullYear(),
-    days: 0,
-    reason: "",
 });
 
 function openCreate() {
@@ -85,25 +75,6 @@ function removePolicy(policy) {
     });
 }
 
-function openAdjustBalance() {
-    selectedEmployee.value = null;
-    balanceForm.reset();
-    balanceForm.clearErrors();
-    balanceForm.year = props.policies[0]?.year ?? new Date().getFullYear();
-    balanceForm.days = 0;
-    balanceForm.reason = "";
-    balanceDialogVisible.value = true;
-}
-
-function saveBalanceAdjustment() {
-    balanceForm.karyawan_id = selectedEmployee.value?.value ?? null;
-    balanceForm.post(route("admin.developer-settings.leave-balance-adjustments.store"), {
-        preserveScroll: true,
-        onSuccess: () => {
-            balanceDialogVisible.value = false;
-        },
-    });
-}
 </script>
 
 <template>
@@ -116,10 +87,7 @@ function saveBalanceAdjustment() {
                         Jatah cuti dapat berbeda tiap tahun. Cuti otomatis memakai saldo; Sakit dan Izin dapat memakai saldo melalui checkbox.
                     </p>
                 </div>
-                <div class="flex gap-2">
-                    <Button label="Koreksi saldo" icon="pi pi-sliders-h" severity="secondary" outlined @click="openAdjustBalance" />
-                    <Button label="Tambah tahun" icon="pi pi-plus" @click="openCreate" />
-                </div>
+                <Button label="Tambah tahun" icon="pi pi-plus" @click="openCreate" />
             </div>
         </template>
         <template #content>
@@ -152,28 +120,6 @@ function saveBalanceAdjustment() {
                 </Column>
             </DataTable>
 
-            <div class="mt-8">
-                <h3 class="mb-3 text-sm font-bold text-slate-900 dark:text-white">Saldo karyawan terbaru</h3>
-                <DataTable :value="balances" paginator :rows="10" scrollable>
-                    <template #empty>
-                        <EmptyState title="Belum ada saldo karyawan" description="Saldo terbentuk saat cuti pertama memakai kebijakan tahunan." icon="pi pi-wallet" />
-                    </template>
-                    <Column header="Karyawan" style="min-width: 220px">
-                        <template #body="{ data }">
-                            <p class="font-semibold">{{ data.employee.name }}</p>
-                            <p class="text-xs text-slate-400">NIP {{ data.employee.nip }}</p>
-                        </template>
-                    </Column>
-                    <Column field="year" header="Tahun" sortable style="min-width: 90px" />
-                    <Column header="Jatah" style="min-width: 90px"><template #body="{ data }">{{ data.entitlement_days }}</template></Column>
-                    <Column header="Carry Over" style="min-width: 110px"><template #body="{ data }">{{ data.carry_over_days }}</template></Column>
-                    <Column header="Adjustment" style="min-width: 110px"><template #body="{ data }">{{ data.adjustment_days }}</template></Column>
-                    <Column header="Terpakai" style="min-width: 100px"><template #body="{ data }">{{ data.used_days }}</template></Column>
-                    <Column header="Tersedia" style="min-width: 100px">
-                        <template #body="{ data }"><Tag severity="success">{{ data.available_days }} hari</Tag></template>
-                    </Column>
-                </DataTable>
-            </div>
         </template>
     </Card>
 
@@ -198,26 +144,4 @@ function saveBalanceAdjustment() {
         </form>
     </Dialog>
 
-    <Dialog v-model:visible="balanceDialogVisible" modal header="Koreksi saldo cuti" class="w-full max-w-lg">
-        <form class="space-y-4" @submit.prevent="saveBalanceAdjustment">
-            <FormField label="Karyawan" :error="balanceForm.errors.karyawan_id" required>
-                <EmployeeAutocomplete v-model="selectedEmployee" payroll-method="monthly" placeholder="Cari karyawan bulanan" />
-            </FormField>
-            <div class="grid gap-4 sm:grid-cols-2">
-                <FormField label="Tahun" :error="balanceForm.errors.year" required>
-                    <Select v-model="balanceForm.year" :options="policies.map((policy) => policy.year)" class="w-full" />
-                </FormField>
-                <FormField label="Perubahan hari" :error="balanceForm.errors.days" hint="Gunakan nilai negatif untuk mengurangi." required>
-                    <InputNumber v-model="balanceForm.days" :min="-366" :max="366" :max-fraction-digits="1" class="w-full" input-class="w-full" />
-                </FormField>
-            </div>
-            <FormField label="Alasan" :error="balanceForm.errors.reason" required>
-                <Textarea v-model="balanceForm.reason" rows="3" class="w-full" />
-            </FormField>
-            <div class="flex justify-end gap-2">
-                <Button type="button" label="Batal" severity="secondary" text @click="balanceDialogVisible = false" />
-                <Button type="submit" label="Simpan adjustment" icon="pi pi-check" severity="danger" :loading="balanceForm.processing" />
-            </div>
-        </form>
-    </Dialog>
 </template>

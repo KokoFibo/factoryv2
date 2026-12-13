@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\SaveLeaveRequestRequest;
+use App\Models\AnnualLeavePolicy;
 use App\Models\LeaveRequest;
 use App\Support\Attendance\LeaveAttachmentStorage;
+use App\Support\Attendance\LeavePolicySettings;
 use App\Support\Attendance\LeaveRequestService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -20,6 +22,7 @@ class LeaveRequestController extends Controller
     public function index(
         Request $request,
         LeaveAttachmentStorage $attachments,
+        LeavePolicySettings $leavePolicySettings,
     ): Response {
         Gate::authorize('manage-payroll');
 
@@ -28,6 +31,7 @@ class LeaveRequestController extends Controller
             'type' => trim((string) $request->query('type', '')),
         ];
         $leaveRequests = LeaveRequest::query()
+            ->where('status', 'approved')
             ->with([
                 'karyawan:id,nip,nama,company_id,department_id,jabatan_id',
                 'karyawan.company:id,name',
@@ -48,6 +52,8 @@ class LeaveRequestController extends Controller
             ->withQueryString()
             ->through(fn (LeaveRequest $leaveRequest): array => [
                 'id' => $leaveRequest->id,
+                'status' => $leaveRequest->status,
+                'status_label' => LeaveRequest::STATUSES[$leaveRequest->status] ?? $leaveRequest->status,
                 'employee' => [
                     'id' => $leaveRequest->karyawan_id,
                     'nip' => $leaveRequest->karyawan?->nip,
@@ -82,6 +88,13 @@ class LeaveRequestController extends Controller
                 ->values()
                 ->all(),
             'canManage' => $request->user()->can('manage-leave-requests'),
+            'leavePolicy' => $leavePolicySettings->values(),
+            'leaveBalanceYears' => AnnualLeavePolicy::query()
+                ->orderByDesc('year')
+                ->pluck('year')
+                ->values()
+                ->all(),
+            'canAdjustLeaveBalance' => (int) $request->user()->role >= 5,
         ]);
     }
 
@@ -158,5 +171,106 @@ class LeaveRequestController extends Controller
                 'title' => 'Pengajuan dihapus',
                 'message' => 'Pengajuan dan attendance terkait telah dihapus.',
             ]);
+    }
+
+    public function pending(
+        LeaveAttachmentStorage $attachments,
+        LeavePolicySettings $leavePolicySettings,
+    ): Response {
+        Gate::authorize('manage-leave-requests');
+        abort_unless(
+            $leavePolicySettings->employeeRequestsEnabled(),
+            404,
+            'Fitur pengajuan cuti mandiri tidak aktif.',
+        );
+
+        $requests = LeaveRequest::query()
+            ->with([
+                'karyawan:id,nip,nama,company_id,department_id,jabatan_id,leave_supervisor_nip,leave_manager_nip',
+                'karyawan.company:id,name',
+                'karyawan.department:id,name',
+                'karyawan.jabatan:id,name',
+                'approvals',
+            ])
+            ->where('status', 'pending_hr')
+            ->orderBy('created_at')
+            ->paginate(20)
+            ->through(fn (LeaveRequest $leaveRequest): array => [
+                'id' => $leaveRequest->id,
+                'request_code' => $leaveRequest->external_request_id,
+                'employee' => [
+                    'nip' => $leaveRequest->karyawan?->nip,
+                    'name' => $leaveRequest->karyawan?->nama,
+                    'company' => $leaveRequest->karyawan?->company?->name,
+                    'department' => $leaveRequest->karyawan?->department?->name,
+                    'position' => $leaveRequest->karyawan?->jabatan?->name,
+                ],
+                'type' => $leaveRequest->type,
+                'type_label' => LeaveRequest::TYPES[$leaveRequest->type] ?? $leaveRequest->type,
+                'starts_on' => $leaveRequest->starts_on->toDateString(),
+                'ends_on' => $leaveRequest->ends_on->toDateString(),
+                'total_days' => $leaveRequest->total_days,
+                'reason' => $leaveRequest->reason,
+                'notes' => $leaveRequest->notes,
+                'use_annual_leave' => $leaveRequest->use_annual_leave,
+                'attachment_name' => $leaveRequest->attachment_name,
+                'attachment_url' => $attachments->url($leaveRequest->attachment_path),
+                'created_at' => $leaveRequest->created_at?->toIso8601String(),
+                'approvals' => $leaveRequest->approvals->map(fn ($approval): array => [
+                    'actor_type' => $approval->actor_type,
+                    'actor_nip' => $approval->actor_nip,
+                    'action' => $approval->action,
+                    'created_at' => $approval->created_at?->toIso8601String(),
+                ])->values()->all(),
+            ]);
+
+        return Inertia::render('LeaveApprovalIndex', [
+            'requests' => $requests,
+        ]);
+    }
+
+    public function confirm(
+        Request $request,
+        LeaveRequest $leaveRequest,
+        LeaveRequestService $service,
+        LeavePolicySettings $leavePolicySettings,
+    ): RedirectResponse {
+        Gate::authorize('manage-leave-requests');
+        abort_unless(
+            $leavePolicySettings->employeeRequestsEnabled(),
+            404,
+            'Fitur pengajuan cuti mandiri tidak aktif.',
+        );
+        $service->confirmByHr($leaveRequest, $request->user());
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'title' => 'Cuti dikonfirmasi',
+            'message' => 'Attendance, saldo cuti, dan draft payroll telah disinkronkan.',
+        ]);
+    }
+
+    public function rejectPending(
+        Request $request,
+        LeaveRequest $leaveRequest,
+        LeaveRequestService $service,
+        LeavePolicySettings $leavePolicySettings,
+    ): RedirectResponse {
+        Gate::authorize('manage-leave-requests');
+        abort_unless(
+            $leavePolicySettings->employeeRequestsEnabled(),
+            404,
+            'Fitur pengajuan cuti mandiri tidak aktif.',
+        );
+        $data = $request->validate([
+            'note' => ['required', 'string', 'max:1000'],
+        ]);
+        $service->rejectByHr($leaveRequest, $request->user(), $data['note']);
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'title' => 'Pengajuan ditolak',
+            'message' => 'Karyawan akan melihat alasan penolakan pada PWA.',
+        ]);
     }
 }

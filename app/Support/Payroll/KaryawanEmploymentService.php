@@ -184,6 +184,63 @@ class KaryawanEmploymentService
         }
     }
 
+    public function syncLeaveApproverRoles(
+        Karyawan $employee,
+        ?int $previousSupervisorNip,
+        ?int $previousManagerNip,
+    ): void {
+        $dbCode = $this->companyCode();
+
+        if ($employee->leave_supervisor_nip !== null) {
+            $this->syncPresensiRole($dbCode, $employee->leave_supervisor_nip, 3);
+        }
+
+        if ($employee->leave_manager_nip !== null) {
+            $this->syncPresensiRole($dbCode, $employee->leave_manager_nip, 4);
+        }
+
+        $managerNips = Karyawan::query()->whereNotNull('leave_manager_nip')->pluck('leave_manager_nip');
+        $supervisorNips = Karyawan::query()->whereNotNull('leave_supervisor_nip')->pluck('leave_supervisor_nip');
+
+        if (
+            $previousSupervisorNip !== null
+            && $previousSupervisorNip !== $employee->leave_supervisor_nip
+            && ! $supervisorNips->contains($previousSupervisorNip)
+            && ! $managerNips->contains($previousSupervisorNip)
+        ) {
+            $this->syncPresensiRole($dbCode, $previousSupervisorNip, 1);
+        }
+
+        if (
+            $previousManagerNip !== null
+            && $previousManagerNip !== $employee->leave_manager_nip
+            && ! $managerNips->contains($previousManagerNip)
+            && ! $supervisorNips->contains($previousManagerNip)
+        ) {
+            $this->syncPresensiRole($dbCode, $previousManagerNip, 1);
+        }
+    }
+
+    /**
+     * @param  list<array{nip: int, role: int}>  $roles
+     */
+    public function syncBulkLeaveApproverRoles(array $roles): void
+    {
+        if ($roles === []) {
+            return;
+        }
+
+        $this->postToPresensi(
+            '/internal/users/workflow-roles/bulk',
+            [
+                'db_code' => $this->companyCode(),
+                'roles' => $roles,
+            ],
+            'leave_bulk_assignment',
+            'Role approval cuti pada akun Presensi gagal diperbarui.',
+        );
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -205,9 +262,9 @@ class KaryawanEmploymentService
                 'company_name' => $employee->company?->name
                     ?? $this->company->company()?->name
                     ?? $applicant->company?->name,
-                'role' => 3,
+                'role' => 1,
                 'language' => 'Id',
-                'outsource' => $employee->outsource?->value === 'OS' ? 0 : 1,
+                'outsource' => $employee->outsource?->value === 'OS' ? 1 : 0,
             ],
             'status',
             'Pembuatan akun Presensi untuk applicant gagal.',
@@ -272,9 +329,9 @@ class KaryawanEmploymentService
                     'new_email' => $data['new_email'],
                     'name' => $employee->nama,
                     'company_name' => $employee->company?->name ?? $this->company->company()?->name ?? 'Payroll',
-                    'role' => 3,
+                    'role' => 1,
                     'language' => 'Id',
-                    'outsource' => $employee->outsource?->value === 'OS' ? 0 : 1,
+                    'outsource' => $employee->outsource?->value === 'OS' ? 1 : 0,
                 ])->throw()->json();
             } catch (RequestException $exception) {
                 throw ValidationException::withMessages([
@@ -418,6 +475,20 @@ class KaryawanEmploymentService
             ->acceptJson()
             ->connectTimeout(3)
             ->timeout((int) config('services.presensi_internal.timeout', 30));
+    }
+
+    private function syncPresensiRole(string $dbCode, int $nip, int $role): void
+    {
+        $this->postToPresensi(
+            '/internal/users/workflow-role',
+            [
+                'db_code' => $dbCode,
+                'nip' => $nip,
+                'role' => $role,
+            ],
+            $role === 3 ? 'leave_supervisor_nip' : ($role === 4 ? 'leave_manager_nip' : 'leave_manager_nip'),
+            'Role approval cuti pada akun Presensi gagal diperbarui.',
+        );
     }
 
     /**

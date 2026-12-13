@@ -121,5 +121,10 @@ class AppServiceProvider extends ServiceProvider
             'export-employees-khusus',
             fn (User $user): bool => (int) $user->role >= 5,
         );
+
+        Gate::define(
+            'send-employee-notifications',
+            fn (User $user): bool => (int) $user->role >= 5,
+        );
     }
 }

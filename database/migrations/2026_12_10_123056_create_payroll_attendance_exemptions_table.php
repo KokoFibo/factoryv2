@@ -33,11 +33,6 @@ return new class extends Migration
             );
         });
 
-        Schema::table('payroll_items', function (Blueprint $table): void {
-            $table->boolean('attendance_exempt')->default(false);
-            $table->unsignedBigInteger('attendance_exemption_id')->nullable();
-            $table->string('attendance_exempt_reason', 500)->nullable();
-        });
     }
 
     /**
@@ -45,14 +40,6 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::table('payroll_items', function (Blueprint $table): void {
-            $table->dropColumn([
-                'attendance_exempt',
-                'attendance_exemption_id',
-                'attendance_exempt_reason',
-            ]);
-        });
-
         Schema::dropIfExists('payroll_attendance_exemptions');
     }
 };

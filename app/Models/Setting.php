@@ -30,13 +30,23 @@ class Setting extends Model
     public static function putMany(string $group, array $values): void
     {
         foreach ($values as $key => $value) {
-            self::query()->updateOrCreate(
+            $normalized = is_bool($value) ? ($value ? '1' : '0') : (string) $value;
+            $setting = self::query()->firstOrCreate(
                 ['key' => $key],
                 [
                     'group' => $group,
-                    'value' => is_bool($value) ? ($value ? '1' : '0') : (string) $value,
+                    'value' => $normalized,
+                    'type' => 'string',
+                    'label' => str($key)->replace('_', ' ')->headline()->toString(),
                 ],
             );
+
+            if (! $setting->wasRecentlyCreated) {
+                $setting->update([
+                    'group' => $group,
+                    'value' => $normalized,
+                ]);
+            }
         }
     }
 }

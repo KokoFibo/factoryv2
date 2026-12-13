@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Enums\KaryawanStatus;
+use App\Enums\OutsourceType;
 use App\Enums\PayrollMethod;
 use App\Models\Karyawan;
 use App\Models\User;
@@ -15,6 +16,13 @@ use Illuminate\Validation\Validator;
 
 class SaveKaryawanRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        if (blank($this->input('outsource'))) {
+            $this->merge(['outsource' => OutsourceType::Os->value]);
+        }
+    }
+
     public function authorize(): bool
     {
         /** @var User|null $user */
@@ -101,6 +109,28 @@ class SaveKaryawanRequest extends FormRequest
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
             'jabatan_id' => ['nullable', 'integer', 'exists:jabatans,id'],
             'job_grade_id' => ['nullable', 'integer', 'exists:job_grades,id'],
+            'outsource' => ['required', Rule::enum(OutsourceType::class)],
+            'leave_supervisor_nip' => [
+                'nullable',
+                'integer',
+                'min:1',
+                Rule::exists('karyawans', 'nip')->whereIn(
+                    'status_karyawan',
+                    KaryawanStatus::valuesForFilter('active'),
+                ),
+                Rule::notIn([$karyawan instanceof Karyawan ? $karyawan->nip : null]),
+            ],
+            'leave_manager_nip' => [
+                'nullable',
+                'integer',
+                'min:1',
+                Rule::exists('karyawans', 'nip')->whereIn(
+                    'status_karyawan',
+                    KaryawanStatus::valuesForFilter('active'),
+                ),
+                Rule::notIn([$karyawan instanceof Karyawan ? $karyawan->nip : null]),
+                Rule::notIn([(int) $this->input('leave_supervisor_nip')]),
+            ],
             'nama_bank' => ['nullable', Rule::in(KaryawanOptions::BANKS)],
             'nomor_rekening' => [
                 'nullable',

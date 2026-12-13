@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Enums\KaryawanStatus;
+use App\Enums\OutsourceType;
 use App\Enums\PayrollMethod;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\EmployeeFileRequest;
@@ -161,6 +162,13 @@ class EmployeeController extends Controller
             'incompleteEmployees' => $incompleteEmployees,
             'extraColumns' => $this->tableColumns->visibleColumns('employees'),
             'filters' => $filters,
+            'canSendNotifications' => $request->user()->can('send-employee-notifications'),
+            'notificationCampaigns' => $request->user()->can('send-employee-notifications')
+                ? EmployeeNotificationController::recentCampaigns()
+                : [],
+            'notificationAudienceOptions' => [
+                'companies' => $this->companyOptions(),
+            ],
             'filterOptions' => [
                 'companies' => $this->companyOptions(),
                 'directorates' => $this->relatedOptions(
@@ -220,6 +228,7 @@ class EmployeeController extends Controller
                     KaryawanStatus::valuesForFilter('active'),
                 ),
             )
+            ->where('outsource', OutsourceType::NonOs->value)
             ->when(
                 $payrollMethod === PayrollMethod::Monthly->value,
                 fn (Builder $query) => $query->where('metode_penggajian', PayrollMethod::Monthly->value),
@@ -273,13 +282,13 @@ class EmployeeController extends Controller
                 ...$validated,
                 'company_id' => $this->companies->company()?->id ?? (int) $validated['company_id'],
                 'nip' => karyawan_next_nip(),
-                'outsource' => karyawan_outsource(),
                 'tanggal_update' => now()->toDateString(),
             ]);
             $this->salaryHistory->recordInitialSalary($karyawan, $request->user());
 
             return $karyawan;
         });
+        $this->employment->syncLeaveApproverRoles($karyawan, null, null);
 
         return redirect()
             ->route('admin.employees.index')
@@ -411,6 +420,8 @@ class EmployeeController extends Controller
         $previousResignedAt = $karyawan->tanggal_resigned?->toImmutable();
         $previousBlacklistedAt = $karyawan->tanggal_blacklist?->toImmutable();
         $previousEmail = $karyawan->email;
+        $previousSupervisorNip = $karyawan->leave_supervisor_nip;
+        $previousManagerNip = $karyawan->leave_manager_nip;
         $salaryBefore = $karyawan->only([
             'gaji_pokok',
             'gaji_overtime',
@@ -476,12 +487,13 @@ class EmployeeController extends Controller
             $previousEmail,
             $newStatus,
             $emailChanged,
+            $previousSupervisorNip,
+            $previousManagerNip,
             &$emailSync,
         ): void {
             $snapshot = $this->employment->snapshot($karyawan);
             $karyawan->update([
                 ...$attributes,
-                'outsource' => karyawan_outsource(),
                 'tanggal_update' => now()->toDateString(),
             ]);
             $this->salaryHistory->recordEmployeeEdit(
@@ -497,6 +509,12 @@ class EmployeeController extends Controller
                     (string) $karyawan->email,
                 );
             }
+
+            $this->employment->syncLeaveApproverRoles(
+                $karyawan->refresh(),
+                $previousSupervisorNip,
+                $previousManagerNip,
+            );
 
             if (
                 $previousStatus !== $newStatus
@@ -835,6 +853,12 @@ class EmployeeController extends Controller
             'educations' => $this->simpleOptions(KaryawanOptions::PENDIDIKAN),
             'banks' => $this->simpleOptions(KaryawanOptions::BANKS),
             'payrollMethods' => PayrollMethod::options(),
+            'outsourceTypes' => collect(OutsourceType::cases())
+                ->map(fn (OutsourceType $type): array => [
+                    'value' => $type->value,
+                    'label' => $type->label(),
+                ])
+                ->all(),
             'ptkp' => KaryawanOptions::options(KaryawanOptions::PTKP),
             'documents' => collect(config('payroll.employee_documents', []))
                 ->map(fn (array $document, string $key): array => [
@@ -956,6 +980,8 @@ class EmployeeController extends Controller
             'nama_contact_darurat', 'nama_contact_darurat_2', 'contact_darurat_1',
             'contact_darurat_2', 'hubungan_1', 'hubungan_2', 'jurusan', 'nama_kampus',
             'thr_period',
+            'leave_supervisor_nip',
+            'leave_manager_nip',
         ] as $field) {
             if (isset($attributes[$field]) && trim((string) $attributes[$field]) === '') {
                 $attributes[$field] = null;

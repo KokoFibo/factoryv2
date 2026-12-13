@@ -120,6 +120,7 @@ const punchColumns = [
     { field: "overtime_in", label: "Overtime In" },
     { field: "overtime_out", label: "Overtime Out" },
 ];
+const punchFieldNames = new Set(punchColumns.map((punch) => punch.field));
 
 const form = useForm({
     employee: null,
@@ -1153,6 +1154,65 @@ function scheduleLabel(record) {
     return record.schedule_label || "-";
 }
 
+function isAttendanceFollowUp(record) {
+    return Boolean(record.has_missing_punch)
+        || record.status === "late"
+        || Number(record.late_minutes) > 0;
+}
+
+function normalizedWhatsAppNumber(value) {
+    const digits = String(value || "").replace(/\D/g, "");
+
+    if (!digits) {
+        return "";
+    }
+
+    if (digits.startsWith("62")) {
+        return digits;
+    }
+
+    if (digits.startsWith("0")) {
+        return `62${digits.slice(1)}`;
+    }
+
+    if (digits.startsWith("8")) {
+        return `62${digits}`;
+    }
+
+    return digits;
+}
+
+function whatsappContactTitle(record) {
+    return record.employee.hp
+        ? `Hubungi ${record.employee.name} melalui WhatsApp`
+        : "Nomor HP belum tersedia";
+}
+
+function attendanceFollowUpMessage(record) {
+    const isLate = record.status === "late" || Number(record.late_minutes) > 0;
+    let issue = `attendance Anda pada ${formatDate(record.attendance_date)} tercatat terlambat`;
+
+    if (record.has_missing_punch && isLate) {
+        issue = `attendance Anda pada ${formatDate(record.attendance_date)} tercatat terlambat dan punch-nya belum lengkap`;
+    } else if (record.has_missing_punch) {
+        issue = `attendance Anda pada ${formatDate(record.attendance_date)} belum lengkap`;
+    }
+
+    return `Halo ${record.employee.name}, admin menginformasikan bahwa ${issue}. Mohon cek dan konfirmasi ke admin jika ada kendala. Terima kasih.`;
+}
+
+function openWhatsApp(record) {
+    const number = normalizedWhatsAppNumber(record.employee.hp);
+
+    if (!number) {
+        return;
+    }
+
+    const url = `https://wa.me/${number}?text=${encodeURIComponent(attendanceFollowUpMessage(record))}`;
+
+    window.open(url, "_blank", "noopener,noreferrer");
+}
+
 function isAiTrue(value) {
     return value === true || value === 1 || value === "1" || value === "Ya";
 }
@@ -1753,7 +1813,7 @@ function extraColumnLabel(data, column) {
                                     </div>
 
                                     <div
-                                        v-if="record.requires_review || record.review_resolved_at || record.has_attendance"
+                                        v-if="record.requires_review || record.review_resolved_at || record.has_attendance || isAttendanceFollowUp(record)"
                                         class="flex items-center justify-end gap-1 border-t border-slate-100 pt-3 dark:border-slate-800"
                                     >
                                         <Button
@@ -1789,6 +1849,21 @@ function extraColumnLabel(data, column) {
                                             title="Isi jam manual"
                                             @click="openManualHours(record)"
                                         />
+                                        <span
+                                            v-if="isAttendanceFollowUp(record)"
+                                            :title="whatsappContactTitle(record)"
+                                        >
+                                            <Button
+                                                icon="pi pi-whatsapp"
+                                                size="small"
+                                                text
+                                                rounded
+                                                severity="success"
+                                                aria-label="Hubungi via WhatsApp"
+                                                :disabled="!record.employee.hp"
+                                                @click="openWhatsApp(record)"
+                                            />
+                                        </span>
                                         <Button
                                             v-if="record.has_attendance"
                                             icon="pi pi-eye"
@@ -1880,7 +1955,26 @@ function extraColumnLabel(data, column) {
                             :style="{ minWidth: `${column.width}px` }"
                         >
                             <template #body="{ data }">
-                                <FrontendTableCell page="attendance" :column="column" :data="data" />
+                                <AttendancePunchCell
+                                    v-if="isInlineEditing(data) && punchFieldNames.has(column.key)"
+                                    editing
+                                    :field="column.key"
+                                    :label="column.label"
+                                    :model-value="inlineForm[column.key]"
+                                    :display-value="data[column.key]"
+                                    :day-offset="data[`${column.key}_day_offset`] || 0"
+                                    :invalid="Boolean(inlineForm.errors[column.key])"
+                                    :disabled="inlineForm.processing"
+                                    :drop-active="isPunchDropTarget(data, column.key)"
+                                    :late="(data.late_fields || []).includes(column.key)"
+                                    @update:model-value="inlineForm[column.key] = $event"
+                                    @drag-start="startPunchDrag(data, column.key, $event)"
+                                    @drag-over="onPunchDragOver(data, column.key, $event)"
+                                    @drag-end="endPunchDrag"
+                                    @drop="dropPunch(data, column.key, $event)"
+                                    @delete="deletePunch(data, column.key)"
+                                />
+                                <FrontendTableCell v-else page="attendance" :column="column" :data="data" />
                             </template>
                         </Column>
                         <template v-if="false">
@@ -2109,6 +2203,21 @@ function extraColumnLabel(data, column) {
                                         title="Isi jam manual"
                                         @click="openManualHours(data)"
                                     />
+                                    <span
+                                        v-if="isAttendanceFollowUp(data)"
+                                        :title="whatsappContactTitle(data)"
+                                    >
+                                        <Button
+                                            icon="pi pi-whatsapp"
+                                            size="small"
+                                            text
+                                            rounded
+                                            severity="success"
+                                            aria-label="Hubungi via WhatsApp"
+                                            :disabled="!data.employee.hp"
+                                            @click="openWhatsApp(data)"
+                                        />
+                                    </span>
                                     <Button
                                         v-if="data.has_attendance"
                                         icon="pi pi-eye"

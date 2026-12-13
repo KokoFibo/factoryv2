@@ -13,12 +13,17 @@ const props = defineProps({
     filters: { type: Object, required: true },
     types: { type: Array, required: true },
     canManage: { type: Boolean, required: true },
+    leavePolicy: { type: Object, required: true },
+    leaveBalanceYears: { type: Array, required: true },
+    canAdjustLeaveBalance: { type: Boolean, required: true },
 });
 
 const confirm = useConfirm();
 const dialogVisible = ref(false);
+const balanceDialogVisible = ref(false);
 const editingRequest = ref(null);
 const selectedEmployee = ref(null);
+const selectedBalanceEmployee = ref(null);
 const attachmentFile = ref(null);
 const attachmentInputKey = ref(0);
 const balancePreview = ref(null);
@@ -36,11 +41,20 @@ const form = useForm({
     use_annual_leave: true,
     attachment: null,
 });
+const balanceForm = useForm({
+    karyawan_id: null,
+    year: props.leaveBalanceYears[0] ?? new Date().getFullYear(),
+    days: 0,
+    reason: "",
+});
 
 const filterOptions = computed(() => [
     { value: "", label: "Semua jenis" },
     ...props.types,
 ]);
+const payrollMethodFilter = computed(() => (
+    props.leavePolicy.payroll_methods === "monthly_hourly" ? "" : "monthly"
+));
 
 function openCreate() {
     editingRequest.value = null;
@@ -53,6 +67,26 @@ function openCreate() {
     balancePreview.value = null;
     attachmentInputKey.value++;
     dialogVisible.value = true;
+}
+
+function openBalanceAdjustment() {
+    selectedBalanceEmployee.value = null;
+    balanceForm.reset();
+    balanceForm.clearErrors();
+    balanceForm.year = props.leaveBalanceYears[0] ?? new Date().getFullYear();
+    balanceForm.days = 0;
+    balanceForm.reason = "";
+    balanceDialogVisible.value = true;
+}
+
+function saveBalanceAdjustment() {
+    balanceForm.karyawan_id = selectedBalanceEmployee.value?.value ?? null;
+    balanceForm.post(route("admin.leave-requests.leave-balance-adjustments.store"), {
+        preserveScroll: true,
+        onSuccess: () => {
+            balanceDialogVisible.value = false;
+        },
+    });
 }
 
 function openEdit(row) {
@@ -227,11 +261,21 @@ async function loadBalancePreview() {
         <div class="space-y-6">
             <PageHeader
                 title="Cuti, Sakit & Izin"
-                description="Input manual ketidakhadiran karyawan bulanan dan sinkronisasi ke attendance."
+                description="Input manual ketidakhadiran karyawan Non OS dan sinkronisasi ke attendance."
                 eyebrow="Employee absence"
             >
                 <template #actions>
-                    <Button v-if="canManage" label="Tambah pengajuan" icon="pi pi-plus" @click="openCreate" />
+                    <div class="flex flex-wrap gap-2">
+                        <Button
+                            v-if="canAdjustLeaveBalance"
+                            label="Koreksi Saldo"
+                            icon="pi pi-sliders-h"
+                            severity="secondary"
+                            outlined
+                            @click="openBalanceAdjustment"
+                        />
+                        <Button v-if="canManage" label="Tambah pengajuan" icon="pi pi-plus" @click="openCreate" />
+                    </div>
                 </template>
             </PageHeader>
 
@@ -339,9 +383,9 @@ async function loadBalancePreview() {
                 <FormField label="Karyawan bulanan" :error="form.errors.karyawan_id" required>
                     <EmployeeAutocomplete
                         :model-value="selectedEmployee"
-                        payroll-method="monthly"
+                        :payroll-method="payrollMethodFilter"
                         :eligible-for-leave-on="form.starts_on"
-                        placeholder="Cari karyawan aktif bulanan"
+                        placeholder="Cari karyawan aktif yang berhak"
                         @update:model-value="updateEmployee"
                     />
                     <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -425,6 +469,50 @@ async function loadBalancePreview() {
                 <div class="flex justify-end gap-2 pt-2">
                     <Button type="button" label="Batal" severity="secondary" text @click="dialogVisible = false" />
                     <Button type="submit" label="Simpan" icon="pi pi-check" :loading="form.processing" />
+                </div>
+            </form>
+        </Dialog>
+
+        <Dialog v-model:visible="balanceDialogVisible" modal header="Koreksi Saldo Cuti" class="w-full max-w-lg">
+            <form class="space-y-4" @submit.prevent="saveBalanceAdjustment">
+                <Message v-if="!leaveBalanceYears.length" severity="warn" :closable="false">
+                    Belum ada kebijakan cuti tahunan. Tambahkan kebijakan terlebih dahulu di Developer Settings.
+                </Message>
+                <FormField label="Karyawan" :error="balanceForm.errors.karyawan_id" required>
+                    <EmployeeAutocomplete
+                        v-model="selectedBalanceEmployee"
+                        payroll-method="monthly"
+                        placeholder="Cari karyawan bulanan"
+                    />
+                </FormField>
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <FormField label="Tahun" :error="balanceForm.errors.year" required>
+                        <Select v-model="balanceForm.year" :options="leaveBalanceYears" class="w-full" />
+                    </FormField>
+                    <FormField label="Perubahan hari" :error="balanceForm.errors.days" hint="Gunakan nilai negatif untuk mengurangi." required>
+                        <InputNumber
+                            v-model="balanceForm.days"
+                            :min="-366"
+                            :max="366"
+                            :max-fraction-digits="1"
+                            class="w-full"
+                            input-class="w-full"
+                        />
+                    </FormField>
+                </div>
+                <FormField label="Alasan" :error="balanceForm.errors.reason" required>
+                    <Textarea v-model="balanceForm.reason" rows="3" class="w-full" />
+                </FormField>
+                <div class="flex justify-end gap-2">
+                    <Button type="button" label="Batal" severity="secondary" text @click="balanceDialogVisible = false" />
+                    <Button
+                        type="submit"
+                        label="Simpan Koreksi"
+                        icon="pi pi-check"
+                        severity="success"
+                        :loading="balanceForm.processing"
+                        :disabled="!leaveBalanceYears.length"
+                    />
                 </div>
             </form>
         </Dialog>

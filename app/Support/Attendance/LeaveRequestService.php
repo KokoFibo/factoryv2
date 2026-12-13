@@ -3,17 +3,19 @@
 namespace App\Support\Attendance;
 
 use App\Enums\KaryawanStatus;
-use App\Enums\PayrollMethod;
 use App\Models\AttendanceRecord;
 use App\Models\Karyawan;
 use App\Models\LeaveRequest;
+use App\Models\LeaveRequestApproval;
 use App\Models\PayrollItem;
 use App\Models\User;
 use App\Support\Payroll\PayrollService;
+use App\Support\Push\LeavePushNotifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -24,7 +26,9 @@ class LeaveRequestService
         private readonly LeaveAttachmentStorage $attachments,
         private readonly AnnualLeaveService $annualLeave,
         private readonly LeaveEligibilityService $leaveEligibility,
+        private readonly LeavePolicySettings $policySettings,
         private readonly PayrollService $payrollService,
+        private readonly LeavePushNotifier $pushNotifier,
     ) {}
 
     /**
@@ -56,12 +60,18 @@ class LeaveRequestService
             ): LeaveRequest {
                 $leaveRequest = LeaveRequest::query()->create([
                     'karyawan_id' => $employee->id,
+                    'source' => 'admin',
+                    'status' => 'approved',
                     'type' => $data['type'],
                     'starts_on' => $startsOn->toDateString(),
                     'ends_on' => $endsOn->toDateString(),
                     'total_days' => $workingDates->count(),
                     'reason' => $data['reason'],
                     'notes' => $data['notes'] ?? null,
+                    'requested_by_nip' => $employee->nip,
+                    'supervisor_nip' => $employee->leave_supervisor_nip,
+                    'manager_nip' => $employee->leave_manager_nip,
+                    'approved_at' => now(),
                     'created_by' => $actor->id,
                     'updated_by' => $actor->id,
                 ]);
@@ -93,8 +103,272 @@ class LeaveRequestService
         }
 
         $this->payrollService->refreshDraftPeriods();
+        $this->pushNotifier->completed($leaveRequest);
 
         return $leaveRequest;
+    }
+
+    /**
+     * @param  array{type: string, starts_on: string, ends_on: string, reason: string, notes?: string|null, use_annual_leave?: bool}  $data
+     */
+    public function createPending(
+        array $data,
+        Karyawan $employee,
+        ?UploadedFile $attachment,
+    ): LeaveRequest {
+        $startsOn = CarbonImmutable::parse($data['starts_on'])->startOfDay();
+        $endsOn = CarbonImmutable::parse($data['ends_on'])->startOfDay();
+        $this->leaveEligibility->assertRequestEligible($employee, $startsOn);
+        $workingDates = $this->workingDates($startsOn, $endsOn);
+
+        $this->assertNoOverlappingRequest($employee, $startsOn, $endsOn);
+        $this->assertNoAttendanceConflicts($employee, $workingDates);
+        $this->assertPayrollPeriodIsOpen($employee, $startsOn, $endsOn);
+        $this->assertApproverAssignments($employee);
+
+        if ((bool) ($data['use_annual_leave'] ?? ($data['type'] === 'leave'))) {
+            $this->annualLeave->prepareUsage($employee, true, $workingDates, null);
+        }
+
+        $status = $this->policySettings->requiresSupervisor()
+            ? 'pending_supervisor'
+            : 'pending_manager';
+        $storedPath = null;
+
+        try {
+            $leaveRequest = DB::transaction(function () use (
+                $data,
+                $attachment,
+                $employee,
+                $startsOn,
+                $endsOn,
+                $workingDates,
+                $status,
+                &$storedPath,
+            ): LeaveRequest {
+                $leaveRequest = LeaveRequest::query()->create([
+                    'karyawan_id' => $employee->id,
+                    'external_request_id' => (string) Str::uuid(),
+                    'source' => 'presensi',
+                    'status' => $status,
+                    'type' => $data['type'],
+                    'starts_on' => $startsOn->toDateString(),
+                    'ends_on' => $endsOn->toDateString(),
+                    'total_days' => $workingDates->count(),
+                    'reason' => $data['reason'],
+                    'notes' => $data['notes'] ?? null,
+                    'requested_by_nip' => $employee->nip,
+                    'supervisor_nip' => $this->policySettings->requiresSupervisor()
+                        ? $employee->leave_supervisor_nip
+                        : null,
+                    'manager_nip' => $employee->leave_manager_nip,
+                    'use_annual_leave' => (bool) ($data['use_annual_leave'] ?? ($data['type'] === 'leave')),
+                ]);
+
+                if ($attachment !== null) {
+                    $stored = $this->attachments->store($attachment, $leaveRequest);
+                    $storedPath = $stored['path'];
+                    $leaveRequest->update([
+                        'attachment_path' => $stored['path'],
+                        'attachment_name' => $stored['name'],
+                    ]);
+                }
+
+                $this->recordApproval(
+                    $leaveRequest,
+                    actorType: 'employee',
+                    actorNip: $employee->nip,
+                    action: 'submitted',
+                    fromStatus: null,
+                    toStatus: $status,
+                );
+
+                return $leaveRequest->refresh();
+            });
+            $this->pushNotifier->submitted($leaveRequest);
+
+            return $leaveRequest;
+        } catch (Throwable $exception) {
+            $this->attachments->delete($storedPath);
+
+            throw $exception;
+        }
+    }
+
+    public function approveByPwa(LeaveRequest $leaveRequest, int $nip, int $role): LeaveRequest
+    {
+        $transition = match (true) {
+            $leaveRequest->status === 'pending_supervisor'
+                && $role === 3
+                && $leaveRequest->supervisor_nip === $nip => [
+                    'actor_type' => 'supervisor',
+                    'action' => 'approved',
+                    'next' => 'pending_manager',
+                ],
+            $leaveRequest->status === 'pending_manager'
+                && $role === 4
+                && $leaveRequest->manager_nip === $nip => [
+                    'actor_type' => 'manager',
+                    'action' => 'approved',
+                    'next' => 'pending_hr',
+                ],
+            default => null,
+        };
+
+        if ($transition === null) {
+            throw ValidationException::withMessages([
+                'approval' => 'Request ini tidak berada pada tahap persetujuan Anda.',
+            ]);
+        }
+
+        $approved = DB::transaction(function () use ($leaveRequest, $nip, $transition): LeaveRequest {
+            $from = $leaveRequest->status;
+            $leaveRequest->update(['status' => $transition['next']]);
+            $this->recordApproval(
+                $leaveRequest,
+                actorType: $transition['actor_type'],
+                actorNip: $nip,
+                action: $transition['action'],
+                fromStatus: $from,
+                toStatus: $transition['next'],
+            );
+
+            return $leaveRequest->refresh();
+        });
+        $this->pushNotifier->advanced($approved);
+
+        return $approved;
+    }
+
+    public function rejectByPwa(
+        LeaveRequest $leaveRequest,
+        int $nip,
+        int $role,
+        string $note,
+    ): LeaveRequest {
+        $actorType = match (true) {
+            $leaveRequest->status === 'pending_supervisor'
+                && $role === 3
+                && $leaveRequest->supervisor_nip === $nip => 'supervisor',
+            $leaveRequest->status === 'pending_manager'
+                && $role === 4
+                && $leaveRequest->manager_nip === $nip => 'manager',
+            default => null,
+        };
+
+        if ($actorType === null) {
+            throw ValidationException::withMessages([
+                'approval' => 'Request ini tidak berada pada tahap persetujuan Anda.',
+            ]);
+        }
+
+        $from = $leaveRequest->status;
+        $leaveRequest->update([
+            'status' => 'rejected',
+            'rejected_by_role' => $actorType,
+            'rejected_by_nip' => $nip,
+            'rejection_note' => $note,
+            'rejected_at' => now(),
+        ]);
+        $this->recordApproval(
+            $leaveRequest,
+            actorType: $actorType,
+            actorNip: $nip,
+            action: 'rejected',
+            fromStatus: $from,
+            toStatus: 'rejected',
+            note: $note,
+        );
+        $this->pushNotifier->completed($leaveRequest);
+
+        return $leaveRequest->refresh();
+    }
+
+    public function confirmByHr(LeaveRequest $leaveRequest, User $actor): LeaveRequest
+    {
+        if ($leaveRequest->status !== 'pending_hr') {
+            throw ValidationException::withMessages([
+                'approval' => 'Hanya request yang menunggu HR yang dapat dikonfirmasi.',
+            ]);
+        }
+
+        $employee = $this->eligibleEmployee($leaveRequest->karyawan_id, $leaveRequest->starts_on->toImmutable());
+        $workingDates = $this->workingDates(
+            $leaveRequest->starts_on->toImmutable(),
+            $leaveRequest->ends_on->toImmutable(),
+        );
+        $this->assertNoAttendanceConflicts(
+            $employee,
+            $workingDates,
+            $leaveRequest->id,
+        );
+        $this->assertPayrollPeriodIsOpen(
+            $employee,
+            $leaveRequest->starts_on->toImmutable(),
+            $leaveRequest->ends_on->toImmutable(),
+        );
+
+        DB::transaction(function () use ($leaveRequest, $employee, $workingDates, $actor): void {
+            $plan = $this->annualLeave->prepareUsage(
+                $employee,
+                $leaveRequest->use_annual_leave,
+                $workingDates,
+                $actor,
+            );
+            $from = $leaveRequest->status;
+            $this->annualLeave->applyUsage($leaveRequest, $plan);
+            $this->syncAttendance($leaveRequest->refresh(), $workingDates, $actor->id, $plan);
+            $leaveRequest->update([
+                'status' => 'approved',
+                'approved_at' => now(),
+                'updated_by' => $actor->id,
+            ]);
+            $this->recordApproval(
+                $leaveRequest,
+                actorType: 'hr',
+                actorNip: null,
+                actorUserId: $actor->id,
+                action: 'confirmed',
+                fromStatus: $from,
+                toStatus: 'approved',
+            );
+        });
+
+        $this->payrollService->refreshDraftPeriods();
+        $this->pushNotifier->completed($leaveRequest);
+
+        return $leaveRequest->refresh();
+    }
+
+    public function rejectByHr(LeaveRequest $leaveRequest, User $actor, string $note): LeaveRequest
+    {
+        if ($leaveRequest->status !== 'pending_hr') {
+            throw ValidationException::withMessages([
+                'approval' => 'Hanya request yang menunggu HR yang dapat ditolak.',
+            ]);
+        }
+
+        $from = $leaveRequest->status;
+        $leaveRequest->update([
+            'status' => 'rejected',
+            'rejected_by_role' => 'hr',
+            'rejection_note' => $note,
+            'rejected_at' => now(),
+            'updated_by' => $actor->id,
+        ]);
+        $this->recordApproval(
+            $leaveRequest,
+            actorType: 'hr',
+            actorNip: null,
+            actorUserId: $actor->id,
+            action: 'rejected',
+            fromStatus: $from,
+            toStatus: 'rejected',
+            note: $note,
+        );
+        $this->pushNotifier->completed($leaveRequest);
+
+        return $leaveRequest->refresh();
     }
 
     /**
@@ -237,10 +511,9 @@ class LeaveRequestService
         if (
             $employee === null
             || ! in_array($employee->status_karyawan?->value, KaryawanStatus::valuesForFilter('active'), true)
-            || $employee->metode_penggajian !== PayrollMethod::Monthly
         ) {
             throw ValidationException::withMessages([
-                'karyawan_id' => 'Form hanya berlaku untuk karyawan aktif dengan penggajian bulanan.',
+                'karyawan_id' => 'Form hanya berlaku untuk karyawan aktif yang memenuhi kebijakan cuti tenant.',
             ]);
         }
 
@@ -283,6 +556,7 @@ class LeaveRequestService
             ->where('karyawan_id', $employee->id)
             ->whereDate('starts_on', '<=', $endsOn->toDateString())
             ->whereDate('ends_on', '>=', $startsOn->toDateString())
+            ->whereNotIn('status', ['rejected', 'cancelled'])
             ->when($ignoreId !== null, fn ($query) => $query->where('id', '!=', $ignoreId))
             ->exists();
 
@@ -340,11 +614,54 @@ class LeaveRequestService
 
     private function assertEditable(LeaveRequest $leaveRequest): void
     {
+        if ($leaveRequest->status !== 'approved') {
+            throw ValidationException::withMessages([
+                'status' => 'Pengajuan harus disetujui HR sebelum dapat diubah atau dihapus.',
+            ]);
+        }
+
         $this->assertPayrollPeriodIsOpen(
             $leaveRequest->karyawan,
             $leaveRequest->starts_on->toImmutable(),
             $leaveRequest->ends_on->toImmutable(),
         );
+    }
+
+    private function assertApproverAssignments(Karyawan $employee): void
+    {
+        if ($employee->leave_manager_nip === null) {
+            throw ValidationException::withMessages([
+                'karyawan_id' => 'Manager persetujuan cuti belum ditugaskan untuk karyawan ini.',
+            ]);
+        }
+
+        if ($this->policySettings->requiresSupervisor() && $employee->leave_supervisor_nip === null) {
+            throw ValidationException::withMessages([
+                'karyawan_id' => 'Supervisor persetujuan cuti belum ditugaskan untuk karyawan ini.',
+            ]);
+        }
+    }
+
+    private function recordApproval(
+        LeaveRequest $leaveRequest,
+        string $actorType,
+        ?int $actorNip,
+        string $action,
+        ?string $fromStatus,
+        string $toStatus,
+        ?int $actorUserId = null,
+        ?string $note = null,
+    ): void {
+        LeaveRequestApproval::query()->create([
+            'leave_request_id' => $leaveRequest->id,
+            'actor_type' => $actorType,
+            'actor_nip' => $actorNip,
+            'actor_user_id' => $actorUserId,
+            'action' => $action,
+            'from_status' => $fromStatus,
+            'to_status' => $toStatus,
+            'note' => $note,
+        ]);
     }
 
     private function syncAttendance(

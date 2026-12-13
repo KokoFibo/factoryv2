@@ -43,6 +43,8 @@ return new class extends Migration
             $table->string('nomor_rekening_hash', 64)->nullable()->unique();
             $table->string('outsource')->default('OS');
             $table->string('metode_penggajian')->nullable();
+            $table->unsignedBigInteger('leave_supervisor_nip')->nullable()->index();
+            $table->unsignedBigInteger('leave_manager_nip')->nullable()->index();
             $table->unsignedBigInteger('gaji_pokok')->nullable();
             $table->unsignedBigInteger('gaji_tetap')->nullable();
             $table->unsignedBigInteger('gaji_overtime')->nullable();

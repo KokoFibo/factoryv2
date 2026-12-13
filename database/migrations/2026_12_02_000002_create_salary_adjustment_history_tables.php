@@ -33,6 +33,8 @@ return new class extends Migration
             $table->foreignId('payroll_adjustment_id')->nullable()->constrained('payroll_adjustments')->nullOnDelete();
             $table->string('source', 24);
             $table->char('period_month', 7)->nullable();
+            $table->string('payroll_method', 16)->nullable();
+            $table->date('effective_on')->nullable();
             $table->unsignedBigInteger('old_base_salary')->nullable();
             $table->unsignedBigInteger('new_base_salary')->nullable();
             $table->bigInteger('base_salary_delta')->nullable();
@@ -47,11 +49,18 @@ return new class extends Migration
             $table->string('reason', 500)->nullable();
             $table->text('notes')->nullable();
             $table->json('raw_data')->nullable();
+            $table->string('legacy_source_table', 64)->nullable();
+            $table->unsignedBigInteger('legacy_payroll_id')->nullable();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
 
             $table->index(['karyawan_id', 'created_at']);
+            $table->index(['karyawan_id', 'effective_on']);
             $table->index(['source', 'period_month']);
+            $table->unique(
+                ['legacy_source_table', 'legacy_payroll_id'],
+                'salary_history_legacy_source_unique',
+            );
         });
     }
 

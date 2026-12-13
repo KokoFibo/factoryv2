@@ -7,6 +7,7 @@ import PageHeader from "@/Components/Admin/PageHeader.vue";
 import FormField from "@/Components/Admin/FormField.vue";
 import SearchFilterToolbar from "@/Components/Admin/SearchFilterToolbar.vue";
 import EmployeeBankAccountAuditDialog from "@/Components/Admin/EmployeeBankAccountAuditDialog.vue";
+import EmployeeNotificationDialog from "@/Components/Admin/EmployeeNotificationDialog.vue";
 import FrontendTableCell from "@/Components/Admin/FrontendTableCell.vue";
 
 const props = defineProps({
@@ -17,6 +18,9 @@ const props = defineProps({
     filters: { type: Object, required: true },
     filterOptions: { type: Object, required: true },
     extraColumns: { type: Array, default: () => [] },
+    canSendNotifications: { type: Boolean, default: false },
+    notificationCampaigns: { type: Array, default: () => [] },
+    notificationAudienceOptions: { type: Object, required: true },
 });
 
 const confirm = useConfirm();
@@ -39,6 +43,7 @@ const exportMenu = ref(null);
 const specialExportDialog = ref(false);
 const incompleteDialog = ref(false);
 const bankAccountDialogVisible = ref(false);
+const notificationDialogVisible = ref(false);
 const incompleteCount = computed(() => props.incompleteEmployees.length);
 const visibleTableColumns = computed(() => props.extraColumns.filter(
     (column) => !column.sticky && !["employee-actions", "attendance-actions", "payroll-detail"].includes(column.type),
@@ -380,6 +385,14 @@ function extraColumnLabel(data, column) {
                 eyebrow="People operations"
             >
                 <template #actions>
+                    <Button
+                        v-if="canSendNotifications"
+                        label="Kirim Notifikasi"
+                        icon="pi pi-send"
+                        severity="secondary"
+                        outlined
+                        @click="notificationDialogVisible = true"
+                    />
                     <Link v-if="canManageSalaryAdjustment" :href="route('admin.employees.salary-adjustments.index')">
                         <Button label="Penyesuaian Gaji" icon="pi pi-chart-line" severity="secondary" outlined />
                     </Link>
@@ -763,6 +776,12 @@ function extraColumnLabel(data, column) {
         <EmployeeBankAccountAuditDialog
             v-model:visible="bankAccountDialogVisible"
             :audit="bankAccountAudit"
+        />
+
+        <EmployeeNotificationDialog
+            v-model:visible="notificationDialogVisible"
+            :options="notificationAudienceOptions"
+            :campaigns="notificationCampaigns"
         />
 
         <Dialog
