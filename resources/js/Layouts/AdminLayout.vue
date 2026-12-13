@@ -11,6 +11,8 @@ const mobileOpen = ref(false);
 const collapsed = ref(localStorage.getItem("payroll-sidebar-collapsed") === "true");
 const dark = ref(localStorage.getItem("payroll-theme") === "dark");
 const userMenu = ref(null);
+const approvalNoticeVisible = ref(false);
+const approvalNoticeCount = ref(0);
 
 const currentTitle = computed(() => {
     const routeName = route().current();
@@ -97,11 +99,49 @@ function showFlashToast(toastData) {
     });
 }
 
+function approvalNoticeKey(count) {
+    return `payroll.leave-approval-notice-dismissed.${count}`;
+}
+
+function clearApprovalNoticeDismissals() {
+    for (let index = sessionStorage.length - 1; index >= 0; index -= 1) {
+        const key = sessionStorage.key(index);
+
+        if (key?.startsWith("payroll.leave-approval-notice-dismissed.")) {
+            sessionStorage.removeItem(key);
+        }
+    }
+}
+
+function dismissApprovalNotice() {
+    sessionStorage.setItem(approvalNoticeKey(approvalNoticeCount.value), "1");
+    approvalNoticeVisible.value = false;
+}
+
+function openLeaveApprovals() {
+    dismissApprovalNotice();
+    router.visit(route("admin.leave-requests.pending"));
+}
+
 onMounted(applyTheme);
 
 watch(
     () => page.props.flash?.toast,
     (toastData) => showFlashToast(toastData),
+    { immediate: true },
+);
+
+watch(
+    () => Number(page.props.notifications?.leave_pending_hr || 0),
+    (count) => {
+        if (count === 0) {
+            clearApprovalNoticeDismissals();
+        }
+
+        approvalNoticeCount.value = count;
+        approvalNoticeVisible.value = count > 0
+            && sessionStorage.getItem(approvalNoticeKey(count)) !== "1";
+    },
     { immediate: true },
 );
 </script>
@@ -110,6 +150,31 @@ watch(
     <div class="min-h-screen">
         <Toast position="top-right" />
         <ConfirmDialog />
+        <Dialog
+            v-model:visible="approvalNoticeVisible"
+            modal
+            :header="'Notifikasi Approval Cuti'"
+            class="w-full max-w-lg"
+            @update:visible="(value) => !value && dismissApprovalNotice()"
+        >
+            <div class="flex gap-4 pt-2">
+                <span class="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                    <i class="pi pi-bell text-lg" />
+                </span>
+                <div>
+                    <p class="font-semibold text-slate-900 dark:text-white">
+                        {{ approvalNoticeCount }} pengajuan menunggu konfirmasi HR
+                    </p>
+                    <p class="mt-1 text-sm leading-6 text-slate-500 dark:text-slate-400">
+                        Pengajuan cuti telah disetujui Manager dan siap dikonfirmasi.
+                    </p>
+                </div>
+            </div>
+            <div class="mt-6 flex justify-end gap-2">
+                <Button label="Tutup" severity="secondary" text @click="dismissApprovalNotice" />
+                <Button label="Lihat Pengajuan" icon="pi pi-arrow-right" icon-pos="right" severity="success" @click="openLeaveApprovals" />
+            </div>
+        </Dialog>
 
         <div
             v-if="mobileOpen"

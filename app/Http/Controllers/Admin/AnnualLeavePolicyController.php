@@ -110,7 +110,11 @@ class AnnualLeavePolicyController extends Controller
         AnnualLeaveService $annualLeave,
         PayrollAuditService $audit,
     ): RedirectResponse {
-        Gate::authorize('access-developer-settings');
+        abort_unless(
+            in_array((int) $request->user()->role, [5, 6, 7, 8], true),
+            403,
+            'Role ini tidak memiliki akses koreksi saldo cuti.',
+        );
         $validated = $request->validate([
             'karyawan_id' => ['required', 'integer', 'exists:karyawans,id'],
             'year' => ['required', 'integer', 'between:2000,2100'],

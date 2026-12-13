@@ -53,4 +53,10 @@ return [
         'source_uuid' => env('PRESENSI_API_SOURCE_UUID'),
     ],
 
+    'web_push' => [
+        'public_key' => env('WEB_PUSH_PUBLIC_KEY'),
+        'private_key' => env('WEB_PUSH_PRIVATE_KEY'),
+        'subject' => env('WEB_PUSH_SUBJECT', 'mailto:admin@yifang.co.id'),
+    ],
+
 ];

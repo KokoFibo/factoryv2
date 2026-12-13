@@ -10,7 +10,6 @@ use App\Models\CalendarOverride;
 use App\Models\Company;
 use App\Models\Department;
 use App\Models\Directorate;
-use App\Models\EmployeeLeaveBalance;
 use App\Models\Jabatan;
 use App\Models\Karyawan;
 use App\Models\PayrollAttendanceExemption;
@@ -21,7 +20,9 @@ use App\Support\AdminSalaryVisibility;
 use App\Support\Attendance\AttendanceBulkCorrectionService;
 use App\Support\Attendance\AttendanceCleanupService;
 use App\Support\Attendance\AttendancePolicySettings;
+use App\Support\Attendance\LeavePolicySettings;
 use App\Support\MasterDataResources;
+use App\Support\Payroll\KaryawanEmploymentService;
 use App\Support\Payroll\KaryawanMigrationService;
 use App\Support\Payroll\LegacySalaryHistoryImportService;
 use App\Support\PayrollAuditService;
@@ -30,6 +31,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
@@ -44,11 +46,20 @@ class DeveloperSettingsController extends Controller
         AttendanceCleanupService $attendanceCleanupService,
         AdminSalaryVisibility $salaryVisibility,
         AttendancePolicySettings $attendancePolicySettings,
+        LeavePolicySettings $leavePolicySettings,
     ): Response {
         Gate::authorize('access-developer-settings');
 
         $resource = (string) $request->query('resource', 'companies');
         $initialSection = (string) $request->query('section', 'master');
+
+        if (in_array($initialSection, [
+            'annual-leave-policies',
+            'leave-policy',
+            'bulk-leave-assignment',
+        ], true)) {
+            $initialSection = 'leave-settings';
+        }
 
         if (! in_array($resource, self::RESOURCE_OPTIONS, true)) {
             $resource = 'companies';
@@ -59,7 +70,7 @@ class DeveloperSettingsController extends Controller
             'work-schedules',
             'attendance-bulk',
             'attendance-exemptions',
-            'annual-leave-policies',
+            'leave-settings',
             'legacy-salary-history',
             'payroll-adjustment-import',
         ], true)) {
@@ -336,27 +347,23 @@ class DeveloperSettingsController extends Controller
                 'balances_count' => $policy->balances_count,
             ])
             ->all();
-        $leaveBalances = EmployeeLeaveBalance::query()
-            ->with('karyawan:id,nip,nama')
-            ->orderByDesc('year')
-            ->orderBy('karyawan_id')
-            ->limit(500)
-            ->get()
-            ->map(fn (EmployeeLeaveBalance $balance): array => [
-                'id' => $balance->id,
-                'employee' => [
-                    'id' => $balance->karyawan->id,
-                    'nip' => $balance->karyawan->nip,
-                    'name' => $balance->karyawan->nama,
-                ],
-                'year' => $balance->year,
-                'entitlement_days' => (float) $balance->entitlement_days,
-                'carry_over_days' => (float) $balance->carry_over_days,
-                'adjustment_days' => (float) $balance->adjustment_days,
-                'used_days' => (float) $balance->used_days,
-                'available_days' => $balance->availableDays(),
-            ])
-            ->all();
+        $activeEmployees = Karyawan::query()
+            ->whereIn('status_karyawan', KaryawanStatus::valuesForFilter('active'));
+        $activeEmployeeCount = (clone $activeEmployees)->count();
+        $assignedManagerNips = (clone $activeEmployees)
+            ->whereNotNull('leave_manager_nip')
+            ->distinct()
+            ->pluck('leave_manager_nip');
+        $assignedSupervisorNips = (clone $activeEmployees)
+            ->whereNotNull('leave_supervisor_nip')
+            ->distinct()
+            ->pluck('leave_supervisor_nip');
+        $bulkLeaveAssignment = [
+            'manager_nip' => $assignedManagerNips->count() === 1 ? (int) $assignedManagerNips->first() : null,
+            'supervisor_nip' => $assignedSupervisorNips->count() === 1 ? (int) $assignedSupervisorNips->first() : null,
+            'manager_count' => $assignedManagerNips->count(),
+            'supervisor_count' => $assignedSupervisorNips->count(),
+        ];
 
         return Inertia::render('DeveloperSettings/Index', [
             'resource' => $resource,
@@ -381,8 +388,10 @@ class DeveloperSettingsController extends Controller
             'calendarOverrides' => $calendarOverrides,
             'attendanceExemptions' => $attendanceExemptions,
             'applicationSettings' => $applicationSettings,
+            'leavePolicySettings' => $leavePolicySettings->values(),
             'annualLeavePolicies' => $annualLeavePolicies,
-            'leaveBalances' => $leaveBalances,
+            'activeEmployeeCount' => $activeEmployeeCount,
+            'bulkLeaveAssignment' => $bulkLeaveAssignment,
             'specialWorkSchedules' => $specialWorkSchedules,
             'regularWorkSchedules' => $regularWorkSchedules,
             'scheduleGuide' => [
@@ -526,6 +535,159 @@ class DeveloperSettingsController extends Controller
             'type' => 'success',
             'title' => 'Parameter aplikasi diperbarui',
             'message' => 'Nama organisasi, batas JP, dan tarif JKK berhasil disimpan.',
+        ]);
+    }
+
+    public function updateLeavePolicy(
+        Request $request,
+        LeavePolicySettings $settings,
+        PayrollAuditService $audit,
+    ): RedirectResponse {
+        Gate::authorize('access-developer-settings');
+        $validated = $request->validate([
+            'employee_request_enabled' => ['required', 'boolean'],
+            'approval_mode' => ['required', 'in:direct_manager,supervisor_then_manager'],
+            'payroll_methods' => ['required', 'in:monthly,monthly_hourly'],
+        ]);
+        $settings->update($validated);
+        $audit->record(
+            eventType: 'leave_policy_updated',
+            subjectType: 'leave_policy',
+            subjectId: null,
+            subjectLabel: 'Kebijakan kelayakan cuti',
+            metadata: $validated,
+            actor: $request->user(),
+        );
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'title' => 'Kebijakan cuti diperbarui',
+            'message' => 'Mode approval dan metode penggajian yang berhak telah disimpan.',
+        ]);
+    }
+
+    public function updateBulkLeaveAssignment(
+        Request $request,
+        KaryawanEmploymentService $employment,
+        PayrollAuditService $audit,
+    ): RedirectResponse {
+        Gate::authorize('access-developer-settings');
+        $validated = $request->validate([
+            'manager_nip' => ['nullable', 'integer', 'min:1', 'different:supervisor_nip'],
+            'supervisor_nip' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $managerNip = isset($validated['manager_nip']) ? (int) $validated['manager_nip'] : null;
+        $supervisorNip = isset($validated['supervisor_nip']) ? (int) $validated['supervisor_nip'] : null;
+        $activeStatuses = KaryawanStatus::valuesForFilter('active');
+        $manager = $managerNip === null
+            ? null
+            : Karyawan::query()->where('nip', $managerNip)->whereIn('status_karyawan', $activeStatuses)->first();
+        $supervisor = $supervisorNip === null
+            ? null
+            : Karyawan::query()->where('nip', $supervisorNip)->whereIn('status_karyawan', $activeStatuses)->first();
+
+        if ($managerNip !== null && $manager === null) {
+            throw ValidationException::withMessages([
+                'manager_nip' => 'NIP Manager tidak ditemukan sebagai karyawan aktif pada tenant ini.',
+            ]);
+        }
+
+        if ($supervisorNip !== null && $supervisor === null) {
+            throw ValidationException::withMessages([
+                'supervisor_nip' => 'NIP Supervisor tidak ditemukan sebagai karyawan aktif pada tenant ini.',
+            ]);
+        }
+
+        $activeQuery = Karyawan::query()->whereIn('status_karyawan', $activeStatuses);
+
+        if (! (clone $activeQuery)->exists()) {
+            throw ValidationException::withMessages([
+                'manager_nip' => 'Tidak ada karyawan aktif pada tenant ini.',
+            ]);
+        }
+
+        $result = DB::transaction(function () use (
+            $activeQuery,
+            $activeStatuses,
+            $managerNip,
+            $supervisorNip,
+            $employment,
+            $request,
+            $audit,
+        ): array {
+            $oldManagerNips = (clone $activeQuery)
+                ->whereNotNull('leave_manager_nip')
+                ->distinct()
+                ->pluck('leave_manager_nip')
+                ->map(fn ($nip): int => (int) $nip);
+            $oldSupervisorNips = (clone $activeQuery)
+                ->whereNotNull('leave_supervisor_nip')
+                ->distinct()
+                ->pluck('leave_supervisor_nip')
+                ->map(fn ($nip): int => (int) $nip);
+            $employeeCount = (clone $activeQuery)->count();
+
+            (clone $activeQuery)->update(['leave_manager_nip' => $managerNip]);
+            (clone $activeQuery)->update(['leave_supervisor_nip' => $supervisorNip]);
+
+            if ($managerNip !== null) {
+                (clone $activeQuery)
+                    ->where('nip', $managerNip)
+                    ->update(['leave_manager_nip' => null]);
+            }
+
+            if ($supervisorNip !== null) {
+                (clone $activeQuery)
+                    ->where('nip', $supervisorNip)
+                    ->update(['leave_supervisor_nip' => null]);
+            }
+
+            $roles = [];
+
+            if ($managerNip !== null) {
+                $roles[$managerNip] = 4;
+            }
+
+            if ($supervisorNip !== null) {
+                $roles[$supervisorNip] = 3;
+            }
+
+            foreach ($oldManagerNips->merge($oldSupervisorNips)->unique() as $oldNip) {
+                if (! isset($roles[$oldNip])) {
+                    $roles[$oldNip] = 1;
+                }
+            }
+
+            $employment->syncBulkLeaveApproverRoles(
+                collect($roles)
+                    ->map(fn (int $role, int $nip): array => compact('nip', 'role'))
+                    ->values()
+                    ->all(),
+            );
+            $audit->record(
+                eventType: 'leave_approver_assignment_bulk_updated',
+                subjectType: 'karyawan',
+                subjectId: null,
+                subjectLabel: 'Penugasan atasan cuti massal',
+                metadata: [
+                    'employee_count' => $employeeCount,
+                    'manager_nip' => $managerNip,
+                    'supervisor_nip' => $supervisorNip,
+                    'previous_manager_nips' => $oldManagerNips->all(),
+                    'previous_supervisor_nips' => $oldSupervisorNips->all(),
+                ],
+                actor: $request->user(),
+            );
+
+            return [
+                'employee_count' => $employeeCount,
+            ];
+        });
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'title' => 'Penugasan atasan cuti diperbarui',
+            'message' => "{$result['employee_count']} karyawan aktif berhasil diperbarui.",
         ]);
     }
 

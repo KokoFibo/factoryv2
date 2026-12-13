@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\KaryawanStatus;
+use App\Enums\OutsourceType;
 use App\Enums\PayrollMethod;
 use App\Models\AnnualLeavePolicy;
 use App\Models\EmployeeLeaveBalance;
@@ -268,7 +269,7 @@ test('developer can manage annual policies and adjust employee balance', functio
         ->assertSessionHasNoErrors();
 
     $this->actingAs($developer)
-        ->post(route('admin.developer-settings.leave-balance-adjustments.store'), [
+        ->post(route('admin.leave-requests.leave-balance-adjustments.store'), [
             'karyawan_id' => $employee->id,
             'year' => 2026,
             'days' => 2,
@@ -279,6 +280,24 @@ test('developer can manage annual policies and adjust employee balance', functio
     expect((float) $policy->refresh()->entitlement_days)->toBe(14.0)
         ->and(LeaveBalanceAdjustment::query()->count())->toBe(1)
         ->and((float) EmployeeLeaveBalance::query()->value('adjustment_days'))->toBe(2.0);
+});
+
+test('admin can adjust leave balance from the leave request page', function () {
+    annualPolicy(2026, 12, 0);
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = annualLeaveEmployee();
+
+    $this->actingAs($admin)
+        ->post(route('admin.leave-requests.leave-balance-adjustments.store'), [
+            'karyawan_id' => $employee->id,
+            'year' => 2026,
+            'days' => 1,
+            'reason' => 'Koreksi dari halaman cuti',
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect((float) EmployeeLeaveBalance::query()->value('adjustment_days'))->toBe(1.0);
 });
 
 function annualPolicy(int $year, float $entitlement, float $carryOver): AnnualLeavePolicy
@@ -294,6 +313,7 @@ function annualLeaveEmployee(array $overrides = []): Karyawan
 {
     return Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'outsource' => OutsourceType::NonOs->value,
         'metode_penggajian' => PayrollMethod::Monthly->value,
         'tanggal_bergabung' => '2025-01-01',
         ...$overrides,

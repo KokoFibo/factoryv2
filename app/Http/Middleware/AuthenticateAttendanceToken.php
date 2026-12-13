@@ -52,6 +52,7 @@ class AuthenticateAttendanceToken
         }
 
         $request->attributes->set('attendance_nip', (int) ($payload['nip'] ?? 0));
+        $request->attributes->set('presensi_claims', $payload);
 
         return $next($request);
     }

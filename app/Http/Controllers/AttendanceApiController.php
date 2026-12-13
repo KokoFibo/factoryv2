@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AttendanceRecord;
 use App\Models\Karyawan;
+use App\Models\LeaveRequest;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,7 +35,10 @@ class AttendanceApiController extends Controller
                 'present' => (clone $month)->whereIn('status', ['present', 'late', 'remote'])->count(),
                 'late' => (clone $month)->where('status', 'late')->count(),
                 'hours' => round((float) (clone $month)->sum('worked_hours'), 1),
-                'pending_leave' => 0,
+                'pending_leave' => LeaveRequest::query()
+                    ->where('karyawan_id', $employee->id)
+                    ->whereIn('status', ['pending_supervisor', 'pending_manager', 'pending_hr'])
+                    ->count(),
             ],
             'recent' => AttendanceRecord::query()
                 ->where('karyawan_id', $employee->id)

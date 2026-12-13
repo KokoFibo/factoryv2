@@ -2,6 +2,8 @@
 
 namespace App\Support\Attendance;
 
+use App\Enums\OutsourceType;
+use App\Enums\PayrollMethod;
 use App\Models\Karyawan;
 use Carbon\CarbonImmutable;
 use Illuminate\Validation\ValidationException;
@@ -9,6 +11,8 @@ use Illuminate\Validation\ValidationException;
 class LeaveEligibilityService
 {
     private const ATTENDANCE_LEAVE_STATUSES = ['leave', 'sick', 'permission'];
+
+    public function __construct(private readonly LeavePolicySettings $settings) {}
 
     public function eligibleFrom(Karyawan $employee): ?CarbonImmutable
     {
@@ -30,6 +34,24 @@ class LeaveEligibilityService
 
     public function assertRequestEligible(Karyawan $employee, CarbonImmutable $startsOn): void
     {
+        if ($employee->outsource !== OutsourceType::NonOs) {
+            throw ValidationException::withMessages([
+                'karyawan_id' => 'Karyawan OS tidak berhak mengajukan cuti, izin, atau sakit.',
+            ]);
+        }
+
+        $payrollMethod = $employee->metode_penggajian;
+
+        if ($payrollMethod === null || ! $this->settings->allowsPayrollMethod($payrollMethod)) {
+            $method = $payrollMethod instanceof PayrollMethod
+                ? $payrollMethod->label()
+                : 'yang belum diisi';
+
+            throw ValidationException::withMessages([
+                'karyawan_id' => "Metode penggajian {$method} tidak diizinkan untuk pengajuan cuti pada tenant ini.",
+            ]);
+        }
+
         $eligibleFrom = $this->eligibleFrom($employee);
 
         if ($eligibleFrom === null) {
@@ -52,6 +74,12 @@ class LeaveEligibilityService
     ): void {
         if (! in_array($status, self::ATTENDANCE_LEAVE_STATUSES, true)) {
             return;
+        }
+
+        if ($employee->outsource !== OutsourceType::NonOs) {
+            throw ValidationException::withMessages([
+                'status' => 'Status Cuti, Sakit, atau Izin hanya berlaku untuk karyawan Non OS.',
+            ]);
         }
 
         $eligibleFrom = $this->eligibleFrom($employee);

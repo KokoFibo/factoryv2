@@ -2,7 +2,9 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\LeaveRequest;
 use App\Models\Setting;
+use App\Support\Attendance\LeavePolicySettings;
 use App\Support\Payroll\MutationLock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -55,7 +57,15 @@ class HandleInertiaRequests extends Middleware
                     'exportEmployeesKhusus' => $request->user()?->can('export-employees-khusus') ?? false,
                     'developer' => $request->user()?->can('access-developer-settings') ?? false,
                     'deleteApplicants' => $request->user()?->can('delete-applicants') ?? false,
+                    'pendingLeaveApproval' => $request->user()?->can('manage-leave-requests') ?? false,
                 ],
+            ],
+            'notifications' => [
+                'leave_request_enabled' => fn (): bool => app(LeavePolicySettings::class)->employeeRequestsEnabled(),
+                'leave_pending_hr' => fn (): int => app(LeavePolicySettings::class)->employeeRequestsEnabled()
+                    && $request->user()?->can('manage-leave-requests')
+                    ? LeaveRequest::query()->where('status', 'pending_hr')->count()
+                    : 0,
             ],
             'flash' => [
                 'toast' => fn () => $request->session()->get('toast'),

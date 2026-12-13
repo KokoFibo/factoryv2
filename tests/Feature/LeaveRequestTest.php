@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\KaryawanStatus;
+use App\Enums\OutsourceType;
 use App\Enums\PayrollMethod;
 use App\Models\AnnualLeavePolicy;
 use App\Models\AttendanceRecord;
@@ -461,6 +462,7 @@ function monthlyLeaveEmployee(array $overrides = []): Karyawan
 {
     return Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'outsource' => OutsourceType::NonOs->value,
         'metode_penggajian' => PayrollMethod::Monthly->value,
         'tanggal_bergabung' => '2025-01-01',
         ...$overrides,

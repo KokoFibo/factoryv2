@@ -4,6 +4,7 @@ import { Head, Link, router, usePage } from "@inertiajs/vue3";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import StatCard from "@/Components/Admin/StatCard.vue";
+import EmptyState from "@/Components/Admin/EmptyState.vue";
 
 const props = defineProps({
     stats: { type: Object, required: true },

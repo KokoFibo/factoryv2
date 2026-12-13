@@ -42,6 +42,9 @@ const defaults = {
     department_id: null,
     jabatan_id: null,
     job_grade_id: null,
+    outsource: "OS",
+    leave_supervisor_nip: "",
+    leave_manager_nip: "",
     nama_bank: "",
     nomor_rekening: "",
     metode_penggajian: "monthly",
@@ -421,6 +424,15 @@ function canEditPayrollField(field) {
                             </FormField>
                             <FormField label="Job Grade" :error="form.errors.job_grade_id">
                                 <Select v-model="form.job_grade_id" :options="options.jobGrades" option-label="label" option-value="value" filter show-clear class="w-full" />
+                            </FormField>
+                            <FormField label="Status Outsource" :error="form.errors.outsource" required>
+                                <Select v-model="form.outsource" :options="options.outsourceTypes" option-label="label" option-value="value" class="w-full" />
+                            </FormField>
+                            <FormField label="NIP Supervisor Cuti" :error="form.errors.leave_supervisor_nip" hint="Akun Presensi akan diberi role 3.">
+                                <InputText v-model="form.leave_supervisor_nip" inputmode="numeric" placeholder="Opsional" class="w-full" />
+                            </FormField>
+                            <FormField label="NIP Manager Cuti" :error="form.errors.leave_manager_nip" hint="Akun Presensi akan diberi role 4.">
+                                <InputText v-model="form.leave_manager_nip" inputmode="numeric" placeholder="Wajib untuk pengajuan PWA" class="w-full" />
                             </FormField>
                             <FormField label="Nama Bank" :error="form.errors.nama_bank">
                                 <Select v-model="form.nama_bank" :options="options.banks" option-label="label" option-value="value" show-clear class="w-full" />

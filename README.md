@@ -85,4 +85,68 @@ Proyek masih berada pada tahap development dan menggunakan `migrate:fresh --seed
 - `app/Support/AiSearch`: query planner dan eksekusi pencarian berbasis AI.
 - `resources/js/Pages`: halaman Inertia Vue.
 - `tests/Feature` dan `tests/Unit`: pengujian Pest.
-  <!-- test -->
+      <!-- test -->
+
+    php artisan serve --host=127.0.0.1 --port=8000
+    php artisan queue:listen --tries=1 --timeout=0
+    npm run dev -- --port=5173
+
+    php artisan queue:work
+    php artisan test --compact tests/Feature/LeaveWorkflowTest.php tests/Feature/LeaveRequestTest.php tests/Feature/AnnualLeaveTest.php tests/Feature/WebPushSenderTest.php tests/Feature/DeveloperSettingsTest.php
+
+Tidak perlu cron hanya untuk mengirim notifikasi Web Push. Yang diperlukan adalah **queue worker yang berjalan terus**.
+
+Development:
+
+```bash
+php artisan queue:work
+```
+
+atau jika memakai script project:
+
+```bash
+composer run dev
+```
+
+Produksi Linux disarankan menggunakan Supervisor, systemd, atau process manager lain:
+
+```ini
+[program:factoryv2-worker]
+command=php /path/factoryv2/artisan queue:work --sleep=3 --tries=3 --timeout=60
+autostart=true
+autorestart=true
+numprocs=1
+user=www-data
+redirect_stderr=true
+stdout_logfile=/path/factoryv2/storage/logs/worker.log
+```
+
+Cron dapat dipakai sebagai alternatif sederhana:
+
+```cron
+* * * * * cd /path/factoryv2 && php artisan queue:work --stop-when-empty --max-time=50
+```
+
+Namun cara cron ini:
+
+- Dijalankan setiap menit.
+- Notifikasi dapat tertunda hingga sekitar 60 detik.
+- Lebih sulit mengatur concurrency dan retry.
+- Tidak sebaik worker permanen.
+
+Cron tetap diperlukan untuk Laravel Scheduler jika nanti ada tugas terjadwal:
+
+```cron
+* * * * * cd /path/project && php artisan schedule:run >> /dev/null 2>&1
+```
+
+Tetapi `schedule:run` berbeda dari queue worker.
+
+Ringkasnya:
+
+```text
+Web Push notification -> queue worker, bukan cron
+Laravel scheduled tasks -> cron untuk schedule:run
+```
+
+Jika queue worker tidak berjalan, data cuti tetap tersimpan normal, tetapi notifikasi akan tertahan sampai worker dijalankan.

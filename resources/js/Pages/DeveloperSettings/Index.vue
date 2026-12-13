@@ -44,8 +44,10 @@ const props = defineProps({
     adminSalaryLimit: { type: Number, required: true },
     attendanceToleranceMinutes: { type: Number, required: true },
     applicationSettings: { type: Object, required: true },
+    leavePolicySettings: { type: Object, required: true },
+    activeEmployeeCount: { type: Number, required: true },
+    bulkLeaveAssignment: { type: Object, required: true },
     annualLeavePolicies: { type: Array, required: true },
-    leaveBalances: { type: Array, required: true },
 });
 
 const confirm = useConfirm();
@@ -69,6 +71,15 @@ const applicationSettingsForm = useForm({
     jp_salary_cap: props.applicationSettings.jp_salary_cap,
     jkk_company_rate: props.applicationSettings.jkk_company_rate,
 });
+const leavePolicyForm = useForm({
+    employee_request_enabled: Boolean(props.leavePolicySettings.employee_request_enabled),
+    approval_mode: props.leavePolicySettings.approval_mode,
+    payroll_methods: props.leavePolicySettings.payroll_methods,
+});
+const bulkLeaveAssignmentForm = useForm({
+    manager_nip: props.bulkLeaveAssignment.manager_nip ?? null,
+    supervisor_nip: props.bulkLeaveAssignment.supervisor_nip ?? null,
+});
 
 const resourceVisuals = {
     companies: { label: "Company", caption: "Entitas perusahaan", icon: "pi pi-building" },
@@ -83,7 +94,7 @@ const navigationItems = computed(() => [
     { value: "server-health", section: "server-health", label: "Server Health", caption: "SSE on-demand", icon: "pi pi-server" },
     { value: "payroll-adjustment-import", section: "payroll-adjustment-import", label: "Import Bonus & Potongan", caption: "bonuspotongans source", icon: "pi pi-database" },
     { value: "legacy-salary-history", section: "legacy-salary-history", label: "Riwayat Gaji Lama", caption: "payrolls source", icon: "pi pi-history" },
-    { value: "annual-leave-policies", section: "annual-leave-policies", label: "Kebijakan Cuti", caption: "Jatah & carry over tahunan", icon: "pi pi-calendar" },
+    { value: "leave-settings", section: "leave-settings", label: "Pengaturan Cuti", caption: "Fitur, kebijakan & atasan", icon: "pi pi-calendar" },
     { value: "import", section: "import", label: "Copy Karyawan", caption: "Mapping & migrasi", icon: "pi pi-cloud-download" },
     { value: "calendar-overrides", section: "calendar-overrides", label: "Pengecualian Kalender", caption: "Libur per company", icon: "pi pi-calendar-clock" },
     { value: "regular-work-schedules", section: "regular-work-schedules", label: "Jadwal Reguler", caption: "Jam kerja berlaku tetap", icon: "pi pi-calendar-clock" },
@@ -183,6 +194,18 @@ function saveApplicationSettings() {
         route("admin.developer-settings.application-settings.update"),
         { preserveScroll: true },
     );
+}
+
+function saveLeavePolicy() {
+    leavePolicyForm.put(route("admin.developer-settings.leave-policy.update"), {
+        preserveScroll: true,
+    });
+}
+
+function saveBulkLeaveAssignment() {
+    bulkLeaveAssignmentForm.put(route("admin.developer-settings.bulk-leave-assignment.update"), {
+        preserveScroll: true,
+    });
 }
 
 function openCreate() {
@@ -544,11 +567,130 @@ function copyMasterData() {
                 />
             </section>
 
-            <section v-show="section === 'annual-leave-policies'" class="space-y-4">
+            <section v-show="section === 'leave-settings'" class="space-y-4">
                 <AnnualLeavePolicyPanel
                     :policies="annualLeavePolicies"
-                    :balances="leaveBalances"
                 />
+            </section>
+
+            <section v-show="section === 'leave-settings'" class="space-y-4">
+                <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+                    <template #title>
+                        <div class="px-1">
+                            <h2 class="text-base font-bold text-slate-950 dark:text-white">Kelayakan pengajuan cuti</h2>
+                            <p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
+                                Karyawan OS selalu ditolak. Karyawan Non OS harus memiliki masa kerja lebih dari satu tahun dan metode penggajian yang diizinkan di bawah ini.
+                            </p>
+                        </div>
+                    </template>
+                    <template #content>
+                        <form class="grid gap-4 lg:grid-cols-2" @submit.prevent="saveLeavePolicy">
+                            <div class="rounded-xl border border-slate-200 p-4 dark:border-slate-700 lg:col-span-2">
+                                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                    <div>
+                                        <p class="text-sm font-semibold text-slate-900 dark:text-white">Pengajuan cuti mandiri karyawan</p>
+                                        <p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
+                                            Fitur Cuti & Izin manual HR tetap tersedia meskipun pengajuan mandiri dinonaktifkan.
+                                        </p>
+                                    </div>
+                                    <ToggleSwitch v-model="leavePolicyForm.employee_request_enabled" />
+                                </div>
+                                <p v-if="leavePolicyForm.errors.employee_request_enabled" class="mt-2 text-xs font-medium text-red-600">
+                                    {{ leavePolicyForm.errors.employee_request_enabled }}
+                                </p>
+                            </div>
+                            <FormField label="Alur persetujuan" :error="leavePolicyForm.errors.approval_mode" required>
+                                <Select
+                                    v-model="leavePolicyForm.approval_mode"
+                                    :options="[
+                                        { value: 'direct_manager', label: 'Langsung ke Manager' },
+                                        { value: 'supervisor_then_manager', label: 'Supervisor lalu Manager' },
+                                    ]"
+                                    option-label="label"
+                                    option-value="value"
+                                    class="w-full"
+                                />
+                            </FormField>
+                            <FormField label="Metode penggajian Non OS" :error="leavePolicyForm.errors.payroll_methods" required>
+                                <Select
+                                    v-model="leavePolicyForm.payroll_methods"
+                                    :options="[
+                                        { value: 'monthly', label: 'Bulanan saja' },
+                                        { value: 'monthly_hourly', label: 'Bulanan + Perjam' },
+                                    ]"
+                                    option-label="label"
+                                    option-value="value"
+                                    class="w-full"
+                                />
+                            </FormField>
+                            <div class="flex justify-end lg:col-span-2">
+                                <Button type="submit" label="Simpan kebijakan" icon="pi pi-check" severity="danger" :loading="leavePolicyForm.processing" />
+                            </div>
+                        </form>
+                    </template>
+                </Card>
+            </section>
+
+            <section v-show="section === 'leave-settings'" class="space-y-4">
+                <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+                    <template #title>
+                        <div class="flex flex-col gap-3 px-1 sm:flex-row sm:items-start sm:justify-between">
+                            <div>
+                                <h2 class="text-base font-bold text-slate-950 dark:text-white">Penugasan atasan cuti massal</h2>
+                                <p class="mt-1 max-w-3xl text-xs leading-5 text-slate-500 dark:text-slate-400">
+                                    Isi NIP Manager dan/atau Supervisor untuk seluruh karyawan aktif, termasuk OS dan Non OS.
+                                    Manager dan Supervisor bersifat independen. Assignment lama akan ditimpa.
+                                </p>
+                            </div>
+                            <Tag severity="info">{{ activeEmployeeCount.toLocaleString("id-ID") }} karyawan aktif</Tag>
+                        </div>
+                    </template>
+                    <template #content>
+                        <form class="space-y-5" @submit.prevent="saveBulkLeaveAssignment">
+                            <div class="grid gap-4 lg:grid-cols-2">
+                                <FormField label="NIP Manager Cuti" :error="bulkLeaveAssignmentForm.errors.manager_nip" hint="Opsional. Jika kosong, assignment Manager akan dikosongkan.">
+                                    <InputText
+                                        v-model="bulkLeaveAssignmentForm.manager_nip"
+                                        inputmode="numeric"
+                                        placeholder="Contoh: 882"
+                                        class="w-full"
+                                    />
+                                </FormField>
+                                <FormField label="NIP Supervisor Cuti" :error="bulkLeaveAssignmentForm.errors.supervisor_nip" hint="Opsional dan independen dari Manager.">
+                                    <InputText
+                                        v-model="bulkLeaveAssignmentForm.supervisor_nip"
+                                        inputmode="numeric"
+                                        placeholder="Contoh: 855"
+                                        class="w-full"
+                                    />
+                                </FormField>
+                            </div>
+
+                            <div class="grid gap-3 rounded-xl border border-slate-200 p-4 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300 sm:grid-cols-2">
+                                <p>Manager terdeteksi saat ini: <strong>{{ bulkLeaveAssignment.manager_count }} NIP</strong></p>
+                                <p>Supervisor terdeteksi saat ini: <strong>{{ bulkLeaveAssignment.supervisor_count }} NIP</strong></p>
+                            </div>
+
+                            <Message
+                                v-if="bulkLeaveAssignmentForm.errors.leave_bulk_assignment"
+                                severity="error"
+                                :closable="false"
+                            >
+                                {{ bulkLeaveAssignmentForm.errors.leave_bulk_assignment }}
+                            </Message>
+
+                            <div class="flex justify-end">
+                                <Button
+                                    type="submit"
+                                    label="Terapkan ke semua karyawan aktif"
+                                    icon="pi pi-check"
+                                    severity="success"
+                                    :loading="bulkLeaveAssignmentForm.processing"
+                                />
+                            </div>
+                        </form>
+                    </template>
+                </Card>
             </section>
 
             <section v-show="section === 'calendar-overrides'" class="space-y-4">

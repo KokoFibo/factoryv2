@@ -1,9 +1,14 @@
 <?php
 
+use App\Enums\KaryawanStatus;
+use App\Enums\OutsourceType;
 use App\Models\Company;
+use App\Models\Karyawan;
+use App\Models\Setting;
 use App\Models\User;
 use App\Support\Payroll\KaryawanMigrationService;
 use Database\Seeders\SettingsSeeder;
+use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
 use Mockery\MockInterface;
 
@@ -170,6 +175,79 @@ test('non developers cannot copy reference master data', function () {
     $this->actingAs($admin)
         ->post(route('admin.developer-settings.copy-master-data'))
         ->assertForbidden();
+});
+
+test('developer can configure leave eligibility and approval flow', function () {
+    $developer = User::factory()->create(['role' => 8]);
+
+    $this->actingAs($developer)
+        ->put(route('admin.developer-settings.leave-policy.update'), [
+            'employee_request_enabled' => true,
+            'approval_mode' => 'supervisor_then_manager',
+            'payroll_methods' => 'monthly_hourly',
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect(Setting::values('leave'))
+        ->employee_request_enabled->toBe('1')
+        ->and(Setting::values('leave'))
+        ->approval_mode->toBe('supervisor_then_manager')
+        ->payroll_methods->toBe('monthly_hourly');
+});
+
+test('developer can bulk assign leave manager and supervisor to all active employees', function () {
+    config([
+        'payroll.company_code' => 'factoryv2',
+        'services.presensi_internal.base_url' => 'https://presensi.test/api/v1',
+        'services.presensi_internal.token' => 'service-token',
+    ]);
+    Http::fake([
+        '*/api/v1/internal/users/workflow-roles/bulk' => Http::response([
+            'message' => 'updated',
+        ]),
+    ]);
+    $company = Company::factory()->create(['code' => 'factoryv2']);
+    $developer = User::factory()->create(['role' => 8]);
+    $manager = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 7001,
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+    ]);
+    $supervisor = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 7002,
+        'status_karyawan' => KaryawanStatus::Pkwtt->value,
+    ]);
+    $employee = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 7003,
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'outsource' => OutsourceType::Os->value,
+    ]);
+
+    $this->actingAs($developer)
+        ->put(route('admin.developer-settings.bulk-leave-assignment.update'), [
+            'manager_nip' => $manager->nip,
+            'supervisor_nip' => $supervisor->nip,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($employee->refresh())
+        ->leave_manager_nip->toBe(7001)
+        ->leave_supervisor_nip->toBe(7002)
+        ->and($manager->refresh())->leave_manager_nip->toBeNull()
+        ->and($supervisor->refresh())->leave_supervisor_nip->toBeNull();
+
+    Http::assertSent(fn ($request): bool => str_ends_with(
+        $request->url(),
+        '/api/v1/internal/users/workflow-roles/bulk',
+    ) && collect($request['roles'])->contains(
+        fn (array $role): bool => $role['nip'] === 7001 && $role['role'] === 4,
+    ) && collect($request['roles'])->contains(
+        fn (array $role): bool => $role['nip'] === 7002 && $role['role'] === 3,
+    ));
 });
 
 test('developer can replace all destination employees from source', function () {

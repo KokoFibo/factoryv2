@@ -169,6 +169,11 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
 
     Route::prefix('leave-requests')->name('leave-requests.')->group(function (): void {
         Route::get('/', [LeaveRequestController::class, 'index'])->name('index');
+        Route::post('/adjust-balance', [AnnualLeavePolicyController::class, 'adjustBalance'])
+            ->name('leave-balance-adjustments.store');
+        Route::get('/approvals', [LeaveRequestController::class, 'pending'])->name('pending');
+        Route::post('/{leaveRequest}/confirm', [LeaveRequestController::class, 'confirm'])->name('confirm');
+        Route::post('/{leaveRequest}/reject-pending', [LeaveRequestController::class, 'rejectPending'])->name('reject-pending');
         Route::get('/balance-preview', [LeaveRequestController::class, 'preview'])->name('balance-preview');
         Route::post('/', [LeaveRequestController::class, 'store'])->name('store');
         Route::put('/{leaveRequest}', [LeaveRequestController::class, 'update'])->name('update');
@@ -272,14 +277,16 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
             ->name('developer-settings.attendance-tolerance.update');
         Route::put('/developer-settings/application-settings', [DeveloperSettingsController::class, 'updateApplicationSettings'])
             ->name('developer-settings.application-settings.update');
+        Route::put('/developer-settings/leave-policy', [DeveloperSettingsController::class, 'updateLeavePolicy'])
+            ->name('developer-settings.leave-policy.update');
+        Route::put('/developer-settings/bulk-leave-assignment', [DeveloperSettingsController::class, 'updateBulkLeaveAssignment'])
+            ->name('developer-settings.bulk-leave-assignment.update');
         Route::post('/developer-settings/annual-leave-policies', [AnnualLeavePolicyController::class, 'store'])
             ->name('developer-settings.annual-leave-policies.store');
         Route::put('/developer-settings/annual-leave-policies/{annualLeavePolicy}', [AnnualLeavePolicyController::class, 'update'])
             ->name('developer-settings.annual-leave-policies.update');
         Route::delete('/developer-settings/annual-leave-policies/{annualLeavePolicy}', [AnnualLeavePolicyController::class, 'destroy'])
             ->name('developer-settings.annual-leave-policies.destroy');
-        Route::post('/developer-settings/leave-balance-adjustments', [AnnualLeavePolicyController::class, 'adjustBalance'])
-            ->name('developer-settings.leave-balance-adjustments.store');
         Route::post('/developer-settings/attendance-exemptions', [PayrollAttendanceExemptionController::class, 'store'])
             ->name('developer-settings.attendance-exemptions.store');
         Route::put('/developer-settings/attendance-exemptions/{payrollAttendanceExemption}', [PayrollAttendanceExemptionController::class, 'update'])

@@ -597,7 +597,7 @@ test('active employee email changes are synchronized using company code and nip'
 
     expect($employee->refresh()->email)->toBe('new.employee@example.com');
     Http::assertSent(fn ($request): bool => $request->url() === 'https://presensi.test/api/v1/internal/employees/update-email'
-        && $request['db_code'] === 'factory'
+        && $request['db_code'] === 'factoryv2'
         && $request['nip'] === 7001
         && $request['old_email'] === 'old.employee@example.com'
         && $request['new_email'] === 'new.employee@example.com');
