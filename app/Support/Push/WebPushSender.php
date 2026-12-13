@@ -84,7 +84,7 @@ class WebPushSender
         $vapid = ['subject' => $subject];
 
         if (str_contains($privateKey, '-----BEGIN')) {
-            $vapid['pem'] = $privateKey;
+            $vapid = $this->vapidKeysFromPem($privateKey, $publicKey, $subject);
         } else {
             $vapid['privateKey'] = $privateKey;
             $vapid['publicKey'] = $publicKey;
@@ -102,5 +102,49 @@ class WebPushSender
         $this->client->setReuseVAPIDHeaders(true);
 
         return $this->client;
+    }
+
+    /**
+     * @return array{subject: string, publicKey: string, privateKey: string}
+     */
+    private function vapidKeysFromPem(string $pem, string $publicKey, string $subject): array
+    {
+        $key = openssl_pkey_get_private($pem);
+
+        if ($key === false) {
+            throw new RuntimeException('Private key VAPID tidak dapat dibaca.');
+        }
+
+        $details = openssl_pkey_get_details($key);
+
+        if (! is_array($details) || ! isset($details['ec']['x'], $details['ec']['y'], $details['ec']['d'])) {
+            throw new RuntimeException('Private key VAPID harus berupa kunci EC P-256.');
+        }
+
+        $x = str_pad($details['ec']['x'], 32, "\0", STR_PAD_LEFT);
+        $y = str_pad($details['ec']['y'], 32, "\0", STR_PAD_LEFT);
+        $derivedPublicKey = $this->base64UrlUnpadded("\x04".$x.$y);
+
+        if (! hash_equals($this->base64UrlDecode($publicKey), "\x04".$x.$y)) {
+            throw new RuntimeException('Public key dan private key VAPID tidak sepasang.');
+        }
+
+        return [
+            'subject' => $subject,
+            'publicKey' => $derivedPublicKey,
+            'privateKey' => $this->base64UrlUnpadded(str_pad($details['ec']['d'], 32, "\0", STR_PAD_LEFT)),
+        ];
+    }
+
+    private function base64UrlUnpadded(string $value): string
+    {
+        return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
+    }
+
+    private function base64UrlDecode(string $value): string
+    {
+        $padded = str_pad(strtr($value, '-_', '+/'), (int) ceil(strlen($value) / 4) * 4, '=');
+
+        return base64_decode($padded, true) ?: '';
     }
 }
