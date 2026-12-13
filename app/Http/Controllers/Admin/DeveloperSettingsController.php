@@ -12,6 +12,7 @@ use App\Models\Department;
 use App\Models\Directorate;
 use App\Models\Jabatan;
 use App\Models\Karyawan;
+use App\Models\LeaveRequest;
 use App\Models\PayrollAttendanceExemption;
 use App\Models\RegularWorkSchedule;
 use App\Models\Setting;
@@ -26,6 +27,7 @@ use App\Support\Payroll\KaryawanEmploymentService;
 use App\Support\Payroll\KaryawanMigrationService;
 use App\Support\Payroll\LegacySalaryHistoryImportService;
 use App\Support\PayrollAuditService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -392,6 +394,7 @@ class DeveloperSettingsController extends Controller
             'annualLeavePolicies' => $annualLeavePolicies,
             'activeEmployeeCount' => $activeEmployeeCount,
             'bulkLeaveAssignment' => $bulkLeaveAssignment,
+            'leaveApproverAssignments' => $this->leaveApproverAssignments(),
             'specialWorkSchedules' => $specialWorkSchedules,
             'regularWorkSchedules' => $regularWorkSchedules,
             'scheduleGuide' => [
@@ -689,6 +692,136 @@ class DeveloperSettingsController extends Controller
             'title' => 'Penugasan atasan cuti diperbarui',
             'message' => "{$result['employee_count']} karyawan aktif berhasil diperbarui.",
         ]);
+    }
+
+    public function reassignLeaveApprover(
+        Request $request,
+        KaryawanEmploymentService $employment,
+    ): RedirectResponse {
+        Gate::authorize('access-developer-settings');
+        $data = $request->validate([
+            'role_type' => ['required', 'in:manager,supervisor'],
+            'old_nip' => ['required', 'integer', 'min:1'],
+            'replacement_nip' => ['required', 'integer', 'min:1', 'different:old_nip'],
+            'reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $oldApprover = Karyawan::query()
+            ->where('nip', $data['old_nip'])
+            ->first();
+
+        if ($oldApprover === null) {
+            throw ValidationException::withMessages([
+                'old_nip' => 'NIP approver lama tidak ditemukan pada tenant ini.',
+            ]);
+        }
+
+        $result = $employment->reassignLeaveApprover(
+            oldApprover: $oldApprover,
+            roleType: $data['role_type'],
+            replacementNip: (int) $data['replacement_nip'],
+            actor: $request->user(),
+            reason: $data['reason'] ?? null,
+        );
+        $roleLabel = $result['role_type'] === 'manager' ? 'Manager' : 'Supervisor';
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'title' => "{$roleLabel} cuti berhasil dipindahkan",
+            'message' => "{$result['assigned_employee_count']} assignment karyawan dan "
+                ."{$result['pending_request_count']} request pending dipindahkan ke NIP {$result['replacement_nip']}.",
+        ]);
+    }
+
+    public function leaveApproverOptions(Request $request): JsonResponse
+    {
+        Gate::authorize('access-developer-settings');
+        $search = trim((string) $request->query('search', ''));
+        $employees = Karyawan::query()
+            ->whereIn('status_karyawan', KaryawanStatus::valuesForFilter('active'))
+            ->when($search !== '', function ($query) use ($search): void {
+                $query->where(function ($query) use ($search): void {
+                    $query->where('nama', 'like', "%{$search}%")
+                        ->orWhere('nip', 'like', "%{$search}%");
+                });
+            })
+            ->orderBy('nama')
+            ->limit(20)
+            ->get(['nip', 'nama'])
+            ->map(fn (Karyawan $employee): array => [
+                'value' => (int) $employee->nip,
+                'label' => "{$employee->nip} - {$employee->nama}",
+                'nip' => (int) $employee->nip,
+                'name' => $employee->nama,
+            ]);
+
+        return response()->json($employees);
+    }
+
+    /**
+     * @return array{manager: list<array<string, mixed>>, supervisor: list<array<string, mixed>>}
+     */
+    private function leaveApproverAssignments(): array
+    {
+        $managerCounts = Karyawan::query()
+            ->whereNotNull('leave_manager_nip')
+            ->selectRaw('leave_manager_nip as nip, COUNT(*) as aggregate')
+            ->groupBy('leave_manager_nip')
+            ->pluck('aggregate', 'nip');
+        $supervisorCounts = Karyawan::query()
+            ->whereNotNull('leave_supervisor_nip')
+            ->selectRaw('leave_supervisor_nip as nip, COUNT(*) as aggregate')
+            ->groupBy('leave_supervisor_nip')
+            ->pluck('aggregate', 'nip');
+        $managerPending = LeaveRequest::query()
+            ->where('status', 'pending_manager')
+            ->whereNotNull('manager_nip')
+            ->selectRaw('manager_nip as nip, COUNT(*) as aggregate')
+            ->groupBy('manager_nip')
+            ->pluck('aggregate', 'nip');
+        $supervisorPending = LeaveRequest::query()
+            ->where('status', 'pending_supervisor')
+            ->whereNotNull('supervisor_nip')
+            ->selectRaw('supervisor_nip as nip, COUNT(*) as aggregate')
+            ->groupBy('supervisor_nip')
+            ->pluck('aggregate', 'nip');
+        $nips = $managerCounts->keys()
+            ->merge($supervisorCounts->keys())
+            ->merge($managerPending->keys())
+            ->merge($supervisorPending->keys())
+            ->map(fn ($nip): int => (int) $nip)
+            ->unique()
+            ->values();
+        $employees = Karyawan::query()
+            ->whereIn('nip', $nips)
+            ->get(['nip', 'nama'])
+            ->keyBy(fn (Karyawan $employee): int => (int) $employee->nip);
+
+        $manager = $nips
+            ->filter(fn (int $nip): bool => $managerCounts->has($nip) || $managerPending->has($nip))
+            ->map(fn (int $nip): array => [
+                'nip' => $nip,
+                'name' => $employees->get($nip)?->nama ?? "NIP {$nip}",
+                'assigned_employee_count' => (int) ($managerCounts->get($nip) ?? 0),
+                'pending_request_count' => (int) ($managerPending->get($nip) ?? 0),
+                'also_supervisor' => $supervisorCounts->has($nip) || $supervisorPending->has($nip),
+            ])
+            ->sortBy('name')
+            ->values()
+            ->all();
+        $supervisor = $nips
+            ->filter(fn (int $nip): bool => $supervisorCounts->has($nip) || $supervisorPending->has($nip))
+            ->map(fn (int $nip): array => [
+                'nip' => $nip,
+                'name' => $employees->get($nip)?->nama ?? "NIP {$nip}",
+                'assigned_employee_count' => (int) ($supervisorCounts->get($nip) ?? 0),
+                'pending_request_count' => (int) ($supervisorPending->get($nip) ?? 0),
+                'also_manager' => $managerCounts->has($nip) || $managerPending->has($nip),
+            ])
+            ->sortBy('name')
+            ->values()
+            ->all();
+
+        return compact('manager', 'supervisor');
     }
 
     public function copy(

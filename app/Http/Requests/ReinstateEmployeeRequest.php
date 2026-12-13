@@ -29,6 +29,12 @@ class ReinstateEmployeeRequest extends FormRequest
     {
         /** @var Karyawan $employee */
         $employee = $this->route('karyawan');
+        $activeFromRules = ['required', 'date'];
+        $earliestActiveDate = $employee->tanggal_resigned ?? $employee->tanggal_blacklist;
+
+        if ($earliestActiveDate !== null) {
+            $activeFromRules[] = 'after_or_equal:'.$earliestActiveDate->toDateString();
+        }
 
         return [
             'new_email' => [
@@ -50,11 +56,7 @@ class ReinstateEmployeeRequest extends FormRequest
                 'required',
                 Rule::in([KaryawanStatus::Pkwt->value, KaryawanStatus::Pkwtt->value]),
             ],
-            'active_from' => [
-                'required',
-                'date',
-                'after_or_equal:'.$employee->tanggal_resigned?->toDateString(),
-            ],
+            'active_from' => $activeFromRules,
             'reason' => ['nullable', 'string', 'max:1000'],
         ];
     }

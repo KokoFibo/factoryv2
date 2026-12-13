@@ -151,7 +151,8 @@ test('accepting applicant creates employee without company and copies files', fu
     Http::assertSent(fn ($request): bool => $request->url() === 'https://presensi.test/api/v1/internal/applicant-provisioning'
         && $request['db_code'] === 'factory'
         && $request['nip'] === $employee->nip
-        && $request['email'] === 'accepted@example.com');
+        && $request['email'] === 'accepted@example.com'
+        && $request['role'] === 1);
 
     $rawApplicant = DB::connection('applicant')->table('applicantdatas')->where('id', $applicant->id)->first();
     $rawEmployee = DB::table('karyawans')->where('id', $employee->id)->first();

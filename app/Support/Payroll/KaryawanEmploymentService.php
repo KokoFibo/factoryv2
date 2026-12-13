@@ -7,6 +7,7 @@ use App\Models\ApplicantAcceptanceEvent;
 use App\Models\ApplicantData;
 use App\Models\Karyawan;
 use App\Models\KaryawanEmploymentEvent;
+use App\Models\LeaveRequest;
 use App\Models\User;
 use App\Support\PayrollCompanyContext;
 use Carbon\CarbonImmutable;
@@ -18,11 +19,10 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Throwable;
 
 class KaryawanEmploymentService
 {
-    public const UNDO_HOURS = 6;
-
     public function __construct(
         private readonly PayrollCompanyContext $company,
         private readonly PayrollService $payrollService,
@@ -85,6 +85,7 @@ class KaryawanEmploymentService
         User $actor,
         array $snapshot,
     ): KaryawanEmploymentEvent {
+        $this->assertNoLeaveApproverAssignments($employee);
         $currentStatus = $employee->status_karyawan;
 
         if (! in_array($currentStatus, [KaryawanStatus::Resigned, KaryawanStatus::Blacklist], true)) {
@@ -108,7 +109,7 @@ class KaryawanEmploymentService
             'reason' => 'Perubahan status melalui form karyawan',
             'changed_by' => $actor->id,
             'changed_at' => $changedAt,
-            'undo_deadline_at' => $changedAt->copy()->addHours(self::UNDO_HOURS),
+            'undo_deadline_at' => null,
             'integration_status' => 'pending',
         ]);
 
@@ -371,84 +372,176 @@ class KaryawanEmploymentService
         return $event->refresh();
     }
 
-    public function undoLatest(Karyawan $employee, User $actor): KaryawanEmploymentEvent
+    public function assertNoLeaveApproverAssignments(Karyawan $employee): void
     {
-        $event = KaryawanEmploymentEvent::query()
-            ->where('karyawan_id', $employee->id)
-            ->where('event_type', 'status_changed')
-            ->whereNull('undone_at')
-            ->where('to_status', $employee->status_karyawan?->value)
-            ->where('undo_deadline_at', '>=', now())
-            ->latest('changed_at')
-            ->first();
+        $nip = $employee->nip;
+        $hasEmployeeAssignment = Karyawan::query()
+            ->where(function ($query) use ($nip): void {
+                $query
+                    ->where('leave_manager_nip', $nip)
+                    ->orWhere('leave_supervisor_nip', $nip);
+            })
+            ->exists();
+        $hasPendingAssignment = LeaveRequest::query()
+            ->where(function ($query) use ($nip): void {
+                $query
+                    ->where(function ($query) use ($nip): void {
+                        $query
+                            ->where('status', 'pending_supervisor')
+                            ->where('supervisor_nip', $nip);
+                    })
+                    ->orWhere(function ($query) use ($nip): void {
+                        $query
+                            ->where('status', 'pending_manager')
+                            ->where('manager_nip', $nip);
+                    });
+            })
+            ->exists();
 
-        if ($event === null) {
+        if ($hasEmployeeAssignment || $hasPendingAssignment) {
             throw ValidationException::withMessages([
-                'undo' => 'Perubahan status tidak dapat dibatalkan atau batas 6 jam telah berakhir.',
+                'status_karyawan' => 'Karyawan masih menjadi Manager atau Supervisor pada data karyawan atau pengajuan cuti pending. Pindahkan assignment melalui Developer Settings → Pengaturan Cuti terlebih dahulu.',
+            ]);
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function reassignLeaveApprover(
+        Karyawan $oldApprover,
+        string $roleType,
+        int $replacementNip,
+        User $actor,
+        ?string $reason = null,
+    ): array {
+        if (! in_array($roleType, ['manager', 'supervisor'], true)) {
+            throw ValidationException::withMessages([
+                'role_type' => 'Jenis approver tidak valid.',
             ]);
         }
 
-        DB::transaction(function () use ($employee, $event, $actor): void {
+        if ($replacementNip === (int) $oldApprover->nip) {
+            throw ValidationException::withMessages([
+                'replacement_nip' => 'NIP pengganti harus berbeda dari approver lama.',
+            ]);
+        }
+
+        $assignmentField = $roleType === 'manager' ? 'leave_manager_nip' : 'leave_supervisor_nip';
+        $requestField = $roleType === 'manager' ? 'manager_nip' : 'supervisor_nip';
+        $pendingStatus = $roleType === 'manager' ? 'pending_manager' : 'pending_supervisor';
+        $replacementRole = $roleType === 'manager' ? 4 : 3;
+        $replacement = Karyawan::query()
+            ->where('nip', $replacementNip)
+            ->whereIn('status_karyawan', KaryawanStatus::valuesForFilter('active'))
+            ->first();
+
+        if ($replacement === null) {
+            throw ValidationException::withMessages([
+                'replacement_nip' => 'NIP pengganti tidak ditemukan sebagai karyawan aktif pada tenant ini.',
+            ]);
+        }
+
+        $assignedCount = Karyawan::query()
+            ->where($assignmentField, $oldApprover->nip)
+            ->count();
+        $pendingCount = LeaveRequest::query()
+            ->where('status', $pendingStatus)
+            ->where($requestField, $oldApprover->nip)
+            ->count();
+
+        if ($assignedCount === 0 && $pendingCount === 0) {
+            throw ValidationException::withMessages([
+                'role_type' => 'Approver lama tidak memiliki assignment yang perlu dipindahkan.',
+            ]);
+        }
+
+        return DB::transaction(function () use (
+            $oldApprover,
+            $replacement,
+            $actor,
+            $roleType,
+            $assignmentField,
+            $requestField,
+            $pendingStatus,
+            $replacementRole,
+            $assignedCount,
+            $pendingCount,
+            $reason,
+        ): array {
+            Karyawan::query()
+                ->where($assignmentField, $oldApprover->nip)
+                ->update([$assignmentField => $replacement->nip]);
+            Karyawan::query()
+                ->whereKey($replacement->id)
+                ->update([$assignmentField => null]);
+            LeaveRequest::query()
+                ->where('status', $pendingStatus)
+                ->where($requestField, $oldApprover->nip)
+                ->update([$requestField => $replacement->nip]);
+
+            $oldStillManager = Karyawan::query()
+                ->where('leave_manager_nip', $oldApprover->nip)
+                ->exists();
+            $oldStillSupervisor = Karyawan::query()
+                ->where('leave_supervisor_nip', $oldApprover->nip)
+                ->exists();
+            $oldRole = $oldStillManager ? 4 : ($oldStillSupervisor ? 3 : 1);
+            $event = KaryawanEmploymentEvent::query()->create([
+                'karyawan_id' => $oldApprover->id,
+                'operation_id' => (string) Str::uuid(),
+                'event_type' => 'leave_approver_reassigned',
+                'from_status' => $oldApprover->status_karyawan?->value,
+                'to_status' => $oldApprover->status_karyawan?->value,
+                'effective_at' => now()->toDateString(),
+                'snapshot' => [
+                    'role_type' => $roleType,
+                    'old_nip' => (int) $oldApprover->nip,
+                    'replacement_nip' => (int) $replacement->nip,
+                    'assigned_employee_count' => $assignedCount,
+                    'pending_request_count' => $pendingCount,
+                    'old_role' => $oldRole,
+                    'replacement_role' => $replacementRole,
+                ],
+                'reason' => $reason ?: ucfirst($roleType).' cuti dipindahkan ke NIP '.$replacement->nip.'.',
+                'changed_by' => $actor->id,
+                'changed_at' => now(),
+                'integration_status' => 'pending',
+            ]);
+
             try {
-                $response = $this->client()->post('/internal/employees/restore-status', [
-                    'operation_id' => $event->operation_id,
-                    'payroll_company_code' => $this->companyCode(),
-                    'db_code' => $this->companyCode(),
-                    'nip' => $employee->nip,
-                    'email' => $employee->email,
-                    'status_karyawan' => $event->from_status,
-                    'tanggal_bergabung' => $event->previous_join_date?->toDateString(),
-                    'tanggal_resigned' => $event->previous_resigned_at?->toDateString(),
-                    'tanggal_blacklist' => $event->previous_blacklisted_at?->toDateString(),
-                ])->throw()->json();
-                if (($response['user_found'] ?? false) !== true) {
-                    throw ValidationException::withMessages([
-                        'undo' => 'Akun Presensi dalam masa undo tidak ditemukan. Undo dibatalkan.',
-                    ]);
-                }
-            } catch (RequestException $exception) {
-                throw ValidationException::withMessages([
-                    'undo' => (string) (
-                        $exception->response->json('message')
-                        ?? 'Layanan PresensiDB menolak proses undo.'
-                    ),
+                $this->syncBulkLeaveApproverRoles([
+                    ['nip' => (int) $replacement->nip, 'role' => $replacementRole],
+                    ['nip' => (int) $oldApprover->nip, 'role' => $oldRole],
                 ]);
-            } catch (ConnectionException) {
-                throw ValidationException::withMessages([
-                    'undo' => 'Layanan PresensiDB tidak dapat dihubungi. Undo dibatalkan.',
+            } catch (Throwable $exception) {
+                $event->update([
+                    'integration_status' => 'failed',
+                    'integration_error' => $exception->getMessage(),
                 ]);
-            } catch (RuntimeException $exception) {
-                throw ValidationException::withMessages([
-                    'undo' => $exception->getMessage(),
-                ]);
+
+                throw $exception;
             }
 
-            $employee->update([
-                'status_karyawan' => $event->from_status,
-                'tanggal_bergabung' => $event->previous_join_date,
-                'tanggal_resigned' => $event->previous_resigned_at,
-                'tanggal_blacklist' => $event->previous_blacklisted_at,
-                'tanggal_update' => now()->toDateString(),
-            ]);
             $event->update([
-                'undone_at' => now(),
-                'undone_by' => $actor->id,
+                'integration_status' => 'completed',
+                'integration_response' => [
+                    'replacement_nip' => (int) $replacement->nip,
+                    'replacement_role' => $replacementRole,
+                    'old_role' => $oldRole,
+                ],
             ]);
+
+            return [
+                'role_type' => $roleType,
+                'old_nip' => (int) $oldApprover->nip,
+                'replacement_nip' => (int) $replacement->nip,
+                'assigned_employee_count' => $assignedCount,
+                'pending_request_count' => $pendingCount,
+                'old_role' => $oldRole,
+                'replacement_role' => $replacementRole,
+            ];
         });
-
-        return $event->refresh();
-    }
-
-    public function latestUndoable(Karyawan $employee): ?KaryawanEmploymentEvent
-    {
-        return KaryawanEmploymentEvent::query()
-            ->where('karyawan_id', $employee->id)
-            ->where('event_type', 'status_changed')
-            ->whereNull('undone_at')
-            ->where('to_status', $employee->status_karyawan?->value)
-            ->where('undo_deadline_at', '>=', now())
-            ->latest('changed_at')
-            ->first();
     }
 
     public function companyCode(): string

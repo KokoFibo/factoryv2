@@ -1,12 +1,15 @@
 <?php
 
 use App\Enums\KaryawanStatus;
+use App\Models\Company;
 use App\Models\Karyawan;
 use App\Models\KaryawanEmploymentEvent;
+use App\Models\LeaveRequest;
 use App\Models\User;
 use App\Support\Payroll\KaryawanEmploymentService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
 
 beforeEach(function () {
     config([
@@ -146,23 +149,20 @@ test('missing presensi configuration is reported as a reinstate form error', fun
     expect(KaryawanEmploymentEvent::query()->count())->toBe(0);
 });
 
-test('admin can undo a mistaken resignation within six hours', function () {
+test('terminal employment status uses permanent deactivation without an undo deadline', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'tanggal_bergabung' => '2025-01-01',
-        'email' => 'undo.employee@example.com',
+        'email' => 'permanent.employee@example.com',
     ]);
     $service = app(KaryawanEmploymentService::class);
     Http::preventStrayRequests();
     Http::fake([
         '*/internal/employees/deactivate' => Http::response([
-            'message' => 'disabled',
+            'message' => 'deleted',
             'user_found' => true,
-        ]),
-        '*/internal/employees/restore-status' => Http::response([
-            'message' => 'restored',
-            'user_found' => true,
+            'deleted' => true,
         ]),
     ]);
     $snapshot = $service->snapshot($employee);
@@ -176,7 +176,7 @@ test('admin can undo a mistaken resignation within six hours', function () {
         previousJoinDate: CarbonImmutable::parse('2025-01-01'),
         previousResignedAt: null,
         previousBlacklistedAt: null,
-        previousEmail: 'undo.employee@example.com',
+        previousEmail: 'permanent.employee@example.com',
         actor: $admin,
         snapshot: $snapshot,
     );
@@ -185,85 +185,60 @@ test('admin can undo a mistaken resignation within six hours', function () {
         && $request['nip'] === $employee->nip
         && $request['operation_id'] === $event->operation_id);
 
-    $this->actingAs($admin)
-        ->post(route('admin.employees.undo-status', $employee))
-        ->assertRedirect()
-        ->assertSessionHasNoErrors();
-
-    expect($employee->refresh())
-        ->status_karyawan->toBe(KaryawanStatus::Pkwt)
-        ->tanggal_resigned->toBeNull();
-
-    Http::assertSent(fn ($request): bool => $request->url() === 'https://presensi.test/api/v1/internal/employees/restore-status'
-        && $request['db_code'] === 'factory'
-        && $request['nip'] === $employee->nip
-        && $request['operation_id'] === $event->operation_id
-        && $request['status_karyawan'] === KaryawanStatus::Pkwt->value);
+    expect($event->undo_deadline_at)->toBeNull();
 });
 
-test('undo is rejected after six hours', function () {
-    $admin = User::factory()->create(['role' => 5]);
+test('terminal status is blocked while employee is a pending leave approver', function () {
+    $company = Company::factory()->create(['code' => 'factory']);
     $employee = Karyawan::factory()->create([
-        'status_karyawan' => KaryawanStatus::Blacklist->value,
-        'tanggal_blacklist' => '2026-12-01',
-    ]);
-    $event = KaryawanEmploymentEvent::query()->create([
-        'karyawan_id' => $employee->id,
-        'operation_id' => fake()->uuid(),
-        'event_type' => 'status_changed',
-        'from_status' => 'PKWT',
-        'to_status' => 'Blacklist',
-        'previous_join_date' => '2025-01-01',
-        'effective_at' => '2026-12-01',
-        'changed_by' => $admin->id,
-        'changed_at' => now()->subHours(7),
-        'undo_deadline_at' => now()->subHour(),
-    ]);
-
-    $this->actingAs($admin)
-        ->from(route('admin.employees.show', $employee))
-        ->post(route('admin.employees.undo-status', $employee))
-        ->assertRedirect(route('admin.employees.show', $employee))
-        ->assertSessionHasErrors('undo');
-
-    expect($event->refresh()->undone_at)->toBeNull();
-});
-
-test('undo keeps payroll status when presensi cannot restore access', function () {
-    $admin = User::factory()->create(['role' => 5]);
-    $employee = Karyawan::factory()->create([
-        'status_karyawan' => KaryawanStatus::Resigned->value,
+        'company_id' => $company->id,
+        'nip' => 870001,
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
         'tanggal_bergabung' => '2025-01-01',
-        'tanggal_resigned' => '2026-12-01',
-        'email' => 'undo.employee@example.com',
     ]);
-    $event = KaryawanEmploymentEvent::query()->create([
-        'karyawan_id' => $employee->id,
-        'operation_id' => fake()->uuid(),
-        'event_type' => 'status_changed',
-        'from_status' => 'PKWT',
-        'to_status' => 'Resigned',
-        'previous_join_date' => '2025-01-01',
-        'effective_at' => '2026-12-01',
-        'changed_by' => $admin->id,
-        'changed_at' => now(),
-        'undo_deadline_at' => now()->addHours(6),
+    $requester = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 870002,
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
     ]);
-    Http::preventStrayRequests();
-    Http::fake([
-        '*/internal/employees/restore-status' => Http::response([
-            'message' => 'Akun gagal dipulihkan.',
-        ], 422),
+    LeaveRequest::query()->create([
+        'karyawan_id' => $requester->id,
+        'status' => 'pending_manager',
+        'type' => 'leave',
+        'starts_on' => '2026-12-20',
+        'ends_on' => '2026-12-20',
+        'total_days' => 1,
+        'reason' => 'Test approval',
+        'requested_by_nip' => $requester->nip,
+        'manager_nip' => $employee->nip,
     ]);
 
-    $this->actingAs($admin)
-        ->from(route('admin.employees.show', $employee))
-        ->post(route('admin.employees.undo-status', $employee))
-        ->assertRedirect(route('admin.employees.show', $employee))
-        ->assertSessionHasErrors('undo');
+    expect(fn () => app(KaryawanEmploymentService::class)
+        ->assertNoLeaveApproverAssignments($employee))
+        ->toThrow(
+            ValidationException::class,
+            'Karyawan masih menjadi Manager atau Supervisor pada data karyawan atau pengajuan cuti pending. Pindahkan assignment melalui Developer Settings',
+        );
+});
 
-    expect($employee->refresh())
-        ->status_karyawan->toBe(KaryawanStatus::Resigned)
-        ->tanggal_resigned->not->toBeNull();
-    expect($event->refresh()->undone_at)->toBeNull();
+test('terminal status is blocked while employee is assigned as manager for another employee', function (): void {
+    $company = Company::factory()->create(['code' => 'factory']);
+    $manager = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 870011,
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+    ]);
+    Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 870012,
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'leave_manager_nip' => $manager->nip,
+    ]);
+
+    expect(fn () => app(KaryawanEmploymentService::class)
+        ->assertNoLeaveApproverAssignments($manager))
+        ->toThrow(
+            ValidationException::class,
+            'Karyawan masih menjadi Manager atau Supervisor pada data karyawan atau pengajuan cuti pending. Pindahkan assignment melalui Developer Settings',
+        );
 });

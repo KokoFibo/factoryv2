@@ -104,8 +104,6 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
     Route::put('/employees/{karyawan}', [EmployeeController::class, 'update'])->name('employees.update');
     Route::post('/employees/{karyawan}/reinstate', [EmployeeController::class, 'reinstate'])
         ->name('employees.reinstate');
-    Route::post('/employees/{karyawan}/undo-status', [EmployeeController::class, 'undoStatus'])
-        ->name('employees.undo-status');
     Route::post('/employees/{karyawan}/files', [EmployeeController::class, 'storeFile'])->name('employees.files.store');
     Route::delete('/employees/{karyawan}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
 
@@ -288,6 +286,10 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
             ->name('developer-settings.leave-policy.update');
         Route::put('/developer-settings/bulk-leave-assignment', [DeveloperSettingsController::class, 'updateBulkLeaveAssignment'])
             ->name('developer-settings.bulk-leave-assignment.update');
+        Route::post('/developer-settings/leave-approvers/reassign', [DeveloperSettingsController::class, 'reassignLeaveApprover'])
+            ->name('developer-settings.leave-approvers.reassign');
+        Route::get('/developer-settings/leave-approvers/options', [DeveloperSettingsController::class, 'leaveApproverOptions'])
+            ->name('developer-settings.leave-approvers.options');
         Route::post('/developer-settings/annual-leave-policies', [AnnualLeavePolicyController::class, 'store'])
             ->name('developer-settings.annual-leave-policies.store');
         Route::put('/developer-settings/annual-leave-policies/{annualLeavePolicy}', [AnnualLeavePolicyController::class, 'update'])
