@@ -149,4 +149,5 @@ Web Push notification -> queue worker, bukan cron
 Laravel scheduled tasks -> cron untuk schedule:run
 ```
 
-Jika queue worker tidak berjalan, data cuti tetap tersimpan normal, tetapi notifikasi akan tertahan sampai worker dijalankan.
+Jika queue worker tidak berjalan, data cuti tetap tersimpan normal, tetapi notifikasi akan tertahan sampai worker dijalankan
+tanda perhitungan baru
