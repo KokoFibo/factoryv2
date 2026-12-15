@@ -18,6 +18,7 @@ class AttendanceLatenessCalculator
      *     first_out_early_minutes: int,
      *     second_in_minutes: int,
      *     second_out_early_minutes: int,
+     *     arrival_late_minutes: int,
      *     total_minutes: int,
      *     penalty_hours: int,
      *     is_late: bool,
@@ -39,6 +40,7 @@ class AttendanceLatenessCalculator
                 'first_out_early_minutes' => 0,
                 'second_in_minutes' => 0,
                 'second_out_early_minutes' => 0,
+                'arrival_late_minutes' => 0,
                 'total_minutes' => 0,
                 'penalty_hours' => 0,
                 'is_late' => false,
@@ -94,6 +96,7 @@ class AttendanceLatenessCalculator
             + $firstOutEarlyMinutes
             + $secondInMinutes
             + $secondOutEarlyMinutes;
+        $arrivalLateMinutes = $firstInMinutes + $secondInMinutes;
         $notes = [];
 
         if ($firstInMinutes > 0) {
@@ -118,6 +121,7 @@ class AttendanceLatenessCalculator
             'first_out_early_minutes' => $firstOutEarlyMinutes,
             'second_in_minutes' => $secondInMinutes,
             'second_out_early_minutes' => $secondOutEarlyMinutes,
+            'arrival_late_minutes' => $arrivalLateMinutes,
             'total_minutes' => $totalMinutes,
             'penalty_hours' => $totalMinutes > 0 ? (int) ceil($totalMinutes / 60) : 0,
             'is_late' => $totalMinutes > 0,

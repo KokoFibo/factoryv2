@@ -12,6 +12,7 @@ class AttendanceRecordEditor
         private AttendanceScheduleResolver $scheduleResolver,
         private AttendanceTimeCalculator $timeCalculator,
         private AttendanceLatenessCalculator $latenessCalculator,
+        private AttendancePolicySettings $policySettings,
     ) {}
 
     /**
@@ -29,8 +30,10 @@ class AttendanceRecordEditor
         CarbonImmutable $attendanceDate,
         string $status,
         array $slotTimes,
-        int $recordedBy,
+        ?int $recordedBy,
         ?AttendanceRecord $existingRecord = null,
+        bool $persist = true,
+        bool $preserveExistingReview = true,
     ): AttendanceRecord {
         $slotNames = [
             'first_in',
@@ -75,7 +78,6 @@ class AttendanceRecordEditor
             $previousPunch = $punchedAt;
         }
 
-        $punches = array_values($slots);
         $firstPunch = collect($slots)->filter()->first()['punched_at']
             ?? $attendanceDate->setTime(8, 0);
         $schedule = $this->scheduleResolver->resolve(
@@ -83,7 +85,34 @@ class AttendanceRecordEditor
             $attendanceDate,
             $firstPunch,
         );
-        $timeSummary = $this->timeCalculator->calculate($schedule, $punches);
+        $requiredPunchCount = $this->policySettings->minimumPunchCount(
+            $karyawan,
+            $schedule,
+        );
+
+        if ($schedule->shift === 'night') {
+            foreach ([
+                'first_out',
+                'second_in',
+                'second_out',
+                'overtime_in',
+                'overtime_out',
+            ] as $slotName) {
+                $slot = $slots[$slotName] ?? null;
+
+                if (
+                    $slot !== null
+                    && $slot['punched_at']->toDateString() === $attendanceDate->toDateString()
+                    && $slot['punched_at']->hour < 12
+                ) {
+                    $slots[$slotName]['punched_at'] = $slot['punched_at']->addDay();
+                    $slots[$slotName]['is_next_day'] = true;
+                }
+            }
+        }
+
+        $punches = array_values($slots);
+        $timeSummary = $this->timeCalculator->calculate($schedule, $punches, $karyawan);
         $lastPunch = collect($slots)->filter()->last()['punched_at'] ?? null;
         $lateness = $this->latenessCalculator->calculate(
             $schedule,
@@ -93,8 +122,17 @@ class AttendanceRecordEditor
             $slots['second_out']['punched_at'] ?? null,
             $timeSummary['is_half_day'] || $timeSummary['is_two_punch_break_exit'],
         );
-        $lateMinutes = $lateness['total_minutes'];
-        $isLate = $lateness['is_late'];
+        $usesNewEmployeePolicy = ! in_array(
+            $schedule->profile,
+            ['security', 'qc_aging'],
+            true,
+        );
+        $lateMinutes = $usesNewEmployeePolicy
+            ? $lateness['arrival_late_minutes']
+            : $lateness['total_minutes'];
+        $isLate = $usesNewEmployeePolicy
+            ? $lateness['arrival_late_minutes'] > 0
+            : $lateness['is_late'];
         $nightShiftAllowance = $timeSummary['night_shift_allowance'];
 
         if ($schedule->shift === 'night' && $isLate && $nightShiftAllowance > 0) {
@@ -114,14 +152,20 @@ class AttendanceRecordEditor
         $ignoredPunchCount = $existingRecord?->ignored_punch_count ?? 0;
         $hasDuplicatePunch = $existingRecord?->has_duplicate_punch ?? false;
         $hasMissingPunch = $presentSlotCount > 0
-            ? ! $this->timeCalculator->hasCompleteEntryAndExit($punches, $schedule->profile)
+            ? ! $this->timeCalculator->hasCompleteEntryAndExit(
+                $punches,
+                $schedule->profile,
+                $requiredPunchCount,
+            )
             : in_array($status, ['present', 'late', 'remote'], true);
-        $preservedReview = ($existingRecord?->requires_review ?? false)
+        $preservedReview = $preserveExistingReview
+            && ($existingRecord?->requires_review ?? false)
             && ! $hasMissingPunch
             && ! $timeSummary['requires_review'];
         $earlyLeaveMinutes = $schedule->profile !== 'security'
             && (
-                $schedule->profile !== 'qc_aging'
+                $usesNewEmployeePolicy
+                || $schedule->profile !== 'qc_aging'
                 || $schedule->expectedCheckIn->isSaturday()
             )
             && ! $timeSummary['is_half_day']
@@ -131,13 +175,17 @@ class AttendanceRecordEditor
                 ($schedule->expectedCheckOut->getTimestamp() - $lastPunch->getTimestamp()) / 60,
             ))
             : 0;
-        $latePenaltyHours = $lateness['penalty_hours'] > 0
-            ? $lateness['penalty_hours']
-            : null;
-        $timeSummary = $this->timeCalculator->deductWorkHours(
-            $timeSummary,
-            $lateness['penalty_hours'],
-        );
+        $latePenaltyHours = null;
+
+        if (! $usesNewEmployeePolicy) {
+            $latePenaltyHours = $lateness['penalty_hours'] > 0
+                ? $lateness['penalty_hours']
+                : null;
+            $timeSummary = $this->timeCalculator->deductWorkHours(
+                $timeSummary,
+                $lateness['penalty_hours'],
+            );
+        }
         $calculationChanged = $existingRecord !== null
             && $hadResolvedReview
             && $this->hasChangedCalculatedData(
@@ -205,6 +253,7 @@ class AttendanceRecordEditor
                 ? 0
                 : (int) $attendanceDate->diffInDays($lastPunch->startOfDay()),
             'worked_hours' => $timeSummary['worked_hours'],
+            'standard_work_hours' => $schedule->standardWorkHours,
             'worked_days' => $presentSlotCount > 0
                 ? ($timeSummary['is_half_day'] ? 0.5 : 1)
                 : 0,
@@ -239,7 +288,10 @@ class AttendanceRecordEditor
             'is_holiday_pay' => $schedule->isHolidayPay,
         ]);
         $record->setRelation('karyawan', $karyawan);
-        $record->save();
+
+        if ($persist) {
+            $record->save();
+        }
 
         return $record;
     }
@@ -247,6 +299,7 @@ class AttendanceRecordEditor
     public function recalculate(
         AttendanceRecord $record,
         int $recordedBy,
+        bool $persist = true,
     ): AttendanceRecord {
         $record->loadMissing([
             'karyawan.company',
@@ -269,6 +322,7 @@ class AttendanceRecordEditor
             ],
             recordedBy: $recordedBy,
             existingRecord: $record,
+            persist: $persist,
         );
     }
 

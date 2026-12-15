@@ -37,6 +37,7 @@ $qcFridayBreakRules = [
 
 return [
     'tolerance_minutes' => AttendancePolicySettings::DEFAULT_TOLERANCE_MINUTES,
+    'required_punch_count' => AttendancePolicySettings::DEFAULT_REQUIRED_PUNCH_COUNT,
     'duplicate_punch_window_minutes' => 10,
     'break_window_grace_minutes' => 45,
     'checkout_review_window_minutes' => 120,

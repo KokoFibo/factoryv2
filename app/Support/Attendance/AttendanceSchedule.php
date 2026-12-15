@@ -30,6 +30,7 @@ final readonly class AttendanceSchedule
         public array $breakRules = [],
         public ?CarbonImmutable $expectedOvertimeStart = null,
         public ?CarbonImmutable $expectedOvertimeEnd = null,
+        public ?int $punchRequirementOverride = null,
     ) {}
 
     public function shiftLabel(): string

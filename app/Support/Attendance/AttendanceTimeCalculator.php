@@ -2,6 +2,7 @@
 
 namespace App\Support\Attendance;
 
+use App\Models\Karyawan;
 use Carbon\CarbonImmutable;
 
 class AttendanceTimeCalculator
@@ -29,8 +30,11 @@ class AttendanceTimeCalculator
      *     notes: list<string>
      * }
      */
-    public function calculate(AttendanceSchedule $schedule, array $punches): array
-    {
+    public function calculate(
+        AttendanceSchedule $schedule,
+        array $punches,
+        ?Karyawan $employee = null,
+    ): array {
         $firstIn = $punches[0]['punched_at'] ?? null;
         $firstOut = $punches[1]['punched_at'] ?? null;
         $secondIn = $punches[2]['punched_at'] ?? null;
@@ -39,6 +43,13 @@ class AttendanceTimeCalculator
         $overtimeOut = $punches[5]['punched_at'] ?? null;
         $notes = [];
         $requiresReview = false;
+
+        if (
+            $employee !== null
+            && ! in_array($schedule->profile, ['security', 'qc_aging'], true)
+        ) {
+            return $this->scheduledEmployeeHours($schedule, $punches, $employee);
+        }
 
         if ($firstIn === null) {
             return $this->emptyResult();
@@ -237,23 +248,45 @@ class AttendanceTimeCalculator
     /**
      * @param  array<int, array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null>  $punches
      */
-    public function hasCompleteEntryAndExit(array $punches, ?string $profile = null): bool
-    {
-        return $this->punchCompletenessIssues($punches, $profile) === [];
+    public function hasCompleteEntryAndExit(
+        array $punches,
+        ?string $profile = null,
+        ?int $requiredPunchCount = null,
+    ): bool {
+        return $this->punchCompletenessIssues($punches, $profile, $requiredPunchCount) === [];
     }
 
     /**
      * @param  array<int, array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null>  $punches
      * @return list<string>
      */
-    public function punchCompletenessIssues(array $punches, ?string $profile = null): array
-    {
+    public function punchCompletenessIssues(
+        array $punches,
+        ?string $profile = null,
+        ?int $requiredPunchCount = null,
+    ): array {
         $issues = [];
         $overtimeInMissing = ! isset($punches[4]);
         $overtimeOutMissing = ! isset($punches[5]);
 
         if (! isset($punches[0])) {
             $issues[] = 'Punch masuk belum tersedia.';
+        }
+
+        if ($profile !== 'security' && $requiredPunchCount === 2) {
+            if (count(array_filter(array_slice($punches, 0, 4))) === 3) {
+                $issues[] = 'Tiga punch tidak dapat diproses sebagai pasangan kerja.';
+            }
+
+            if (! isset($punches[3])) {
+                $issues[] = 'Punch keluar reguler (second out) belum tersedia.';
+            }
+
+            if ($overtimeInMissing !== $overtimeOutMissing) {
+                $issues[] = 'Pasangan masuk dan keluar lembur tidak lengkap.';
+            }
+
+            return $issues;
         }
 
         if ($profile === 'security') {
@@ -285,6 +318,346 @@ class AttendanceTimeCalculator
         return $issues;
     }
 
+    /**
+     * @param  list<array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null>  $punches
+     * @return array{
+     *     worked_hours: float,
+     *     overtime_hours: float,
+     *     holiday_worked_hours: float,
+     *     holiday_overtime_hours: float,
+     *     night_shift_allowance: float,
+     *     requires_review: bool,
+     *     is_half_day: bool,
+     *     is_two_punch_break_exit: bool,
+     *     notes: list<string>
+     * }
+     */
+    private function scheduledEmployeeHours(
+        AttendanceSchedule $schedule,
+        array $punches,
+        Karyawan $employee,
+    ): array {
+        $policySettings = $this->policySettings ??= new AttendancePolicySettings;
+        $requiredPunchCount = $policySettings->minimumPunchCount($employee, $schedule);
+        $isMonthlyEmployee = $policySettings->isMonthlyEmployee($employee);
+        $regularPunchCount = count(array_filter(array_slice($punches, 0, 4)));
+
+        if ($regularPunchCount === 0) {
+            return $this->emptyResult();
+        }
+
+        if ($isMonthlyEmployee && $regularPunchCount === 3) {
+            return $this->emptyResult(true, [
+                'Karyawan bulanan dengan tiga punch wajib review; jam kerja tidak dihitung.',
+            ]);
+        }
+
+        $issues = $this->punchCompletenessIssues(
+            $punches,
+            $schedule->profile,
+            $requiredPunchCount,
+        );
+        $regularIssues = array_values(array_filter(
+            $issues,
+            fn (string $issue): bool => $issue !== 'Pasangan masuk dan keluar lembur tidak lengkap.',
+        ));
+
+        if (! $isMonthlyEmployee && $regularIssues !== []) {
+            return $this->emptyResult(true, $issues);
+        }
+
+        $firstIn = $punches[0]['punched_at'] ?? null;
+        $firstOut = $punches[1]['punched_at'] ?? null;
+        $secondIn = $punches[2]['punched_at'] ?? null;
+        $secondOut = $punches[3]['punched_at'] ?? null;
+        $overtimeIn = $punches[4]['punched_at'] ?? null;
+        $overtimeOut = $punches[5]['punched_at'] ?? null;
+        $toleranceMinutes = $policySettings->toleranceMinutes();
+        $notes = $issues;
+        $requiresReview = $issues !== [];
+        $regularEnd = $schedule->expectedCheckOut;
+        $workedHours = 0.0;
+
+        if ($isMonthlyEmployee && $regularPunchCount === 2) {
+            $requiresReview = true;
+
+            if ($firstIn !== null && $secondOut !== null) {
+                $creditedFirstStart = $this->creditedStart(
+                    $schedule->expectedCheckIn,
+                    $firstIn,
+                    $toleranceMinutes,
+                    'first in',
+                    $notes,
+                );
+                $regularLastOut = $this->minimum($secondOut, $regularEnd);
+                $grossHours = $this->hoursBetween($creditedFirstStart, $regularLastOut);
+                $workedHours = max(
+                    0.0,
+                    $grossHours - $this->unpaidBreakHours(
+                        $schedule,
+                        $creditedFirstStart,
+                        $regularLastOut,
+                        $grossHours,
+                    ),
+                );
+                $requiresReview = false;
+                $notes[] = 'Dua punch karyawan bulanan dihitung sebagai first in sampai second out dengan istirahat sesuai jadwal.';
+            } elseif ($firstIn !== null && $firstOut !== null) {
+                $creditedFirstStart = $this->creditedStart(
+                    $schedule->expectedCheckIn,
+                    $firstIn,
+                    $toleranceMinutes,
+                    'first in',
+                    $notes,
+                );
+                $workedHours = $this->hoursBetween(
+                    $creditedFirstStart,
+                    $this->minimum($firstOut, $regularEnd),
+                );
+                $notes[] = 'Dua punch karyawan bulanan hanya membentuk segmen pagi; segmen dihitung tetapi wajib review.';
+            } elseif ($secondIn !== null && $secondOut !== null) {
+                $expectedBreakReturn = $this->scheduledBreakReturnTime($schedule) ?? $secondIn;
+                $creditedSecondStart = $this->creditedStart(
+                    $expectedBreakReturn,
+                    $secondIn,
+                    $toleranceMinutes,
+                    'second in',
+                    $notes,
+                );
+                $workedHours = $this->hoursBetween(
+                    $creditedSecondStart,
+                    $this->minimum($secondOut, $regularEnd),
+                );
+                $notes[] = 'Dua punch karyawan bulanan hanya membentuk segmen setelah istirahat; segmen dihitung tetapi wajib review.';
+            } else {
+                return $this->emptyResult(true, [
+                    ...$issues,
+                    'Dua punch karyawan bulanan tidak membentuk pasangan kerja yang dapat dihitung; wajib review.',
+                ]);
+            }
+        } elseif ($firstIn === null || $secondOut === null) {
+            return $this->emptyResult(true, [
+                ...$issues,
+                'Pasangan punch reguler belum lengkap; jam kerja tidak dihitung.',
+            ]);
+        } elseif ($firstOut !== null && $secondIn !== null) {
+            $creditedFirstStart = $this->creditedStart(
+                $schedule->expectedCheckIn,
+                $firstIn,
+                $toleranceMinutes,
+                'first in',
+                $notes,
+            );
+            $matchedBreak = $this->matchingBreakRule($schedule, $firstOut, $secondIn);
+            $expectedBreakReturn = $matchedBreak['in']
+                ?? $this->expectedBreakReturnTime($schedule, $firstOut);
+            $creditedSecondStart = $secondIn;
+
+            if ($expectedBreakReturn !== null) {
+                $creditedSecondStart = $this->creditedStart(
+                    $expectedBreakReturn,
+                    $secondIn,
+                    $toleranceMinutes,
+                    'second in',
+                    $notes,
+                );
+            }
+
+            $morningHours = $this->hoursBetween(
+                $creditedFirstStart,
+                $this->minimum($firstOut, $regularEnd),
+            );
+            $afternoonHours = $this->hoursBetween(
+                $creditedSecondStart,
+                $this->minimum($secondOut, $regularEnd),
+            );
+            $workedHours = $morningHours + $afternoonHours;
+        } else {
+            $creditedFirstStart = $this->creditedStart(
+                $schedule->expectedCheckIn,
+                $firstIn,
+                $toleranceMinutes,
+                'first in',
+                $notes,
+            );
+            $regularLastOut = $this->minimum($secondOut, $regularEnd);
+            $grossHours = $this->hoursBetween($creditedFirstStart, $regularLastOut);
+            $workedHours = max(
+                0.0,
+                $grossHours - $this->unpaidBreakHours(
+                    $schedule,
+                    $creditedFirstStart,
+                    $regularLastOut,
+                    $grossHours,
+                ),
+            );
+        }
+
+        $workedHours = round(min($schedule->standardWorkHours, $workedHours), 2);
+        $notes[] = 'Perhitungan aktual: jam reguler dihitung dari segmen kerja sesuai jadwal tanpa menghitung istirahat.';
+        $overtimeHours = $this->overtimeHours(
+            $schedule,
+            $secondOut,
+            $overtimeIn,
+            $overtimeOut,
+            $notes,
+            $requiresReview,
+        );
+        $nightShiftAllowance = $this->nightShiftAllowance(
+            $schedule,
+            $firstOut,
+            $secondOut,
+            $overtimeOut,
+            $workedHours,
+            $notes,
+        );
+
+        return $this->employeeResult(
+            schedule: $schedule,
+            workedHours: $workedHours,
+            overtimeHours: $overtimeHours,
+            nightShiftAllowance: $nightShiftAllowance,
+            requiresReview: $requiresReview,
+            notes: $notes,
+        );
+    }
+
+    /**
+     * @param  list<string>  $notes
+     */
+    private function creditedStart(
+        CarbonImmutable $expected,
+        CarbonImmutable $actual,
+        int $toleranceMinutes,
+        string $slotLabel,
+        array &$notes,
+    ): CarbonImmutable {
+        if ($actual->lessThanOrEqualTo($expected->addMinutes($toleranceMinutes))) {
+            return $expected;
+        }
+
+        $rounded = $actual->startOfHour();
+
+        if ($rounded->lessThan($actual)) {
+            $rounded = $rounded->addHour();
+        }
+
+        $notes[] = "Terlambat {$slotLabel}; jam mulai diakui {$rounded->format('H:i')}.";
+
+        return $rounded;
+    }
+
+    private function unpaidBreakHours(
+        AttendanceSchedule $schedule,
+        CarbonImmutable $start,
+        CarbonImmutable $end,
+        float $grossHours,
+    ): float {
+        $rule = $schedule->breakRules[0] ?? null;
+
+        if (is_array($rule) && isset($rule['out'], $rule['in'])) {
+            $breakOut = $this->expectedBreakOut($schedule, $rule);
+            $breakIn = $this->expectedBreakIn($rule, $breakOut);
+
+            return $this->hoursBetween(
+                $this->maximum($start, $breakOut),
+                $this->minimum($end, $breakIn),
+            );
+        }
+
+        return min($schedule->breakHours, $grossHours);
+    }
+
+    /**
+     * @param  array<string, mixed>  $rule
+     */
+    private function expectedBreakOut(
+        AttendanceSchedule $schedule,
+        array $rule,
+    ): CarbonImmutable {
+        $baseDate = $schedule->expectedCheckIn->startOfDay();
+        $breakOut = $baseDate
+            ->addDays((int) ($rule['out_day_offset'] ?? 0))
+            ->setTimeFromTimeString((string) $rule['out']);
+
+        return $breakOut->lessThan($schedule->expectedCheckIn)
+            ? $breakOut->addDay()
+            : $breakOut;
+    }
+
+    /**
+     * @param  array<string, mixed>  $rule
+     */
+    private function expectedBreakIn(
+        array $rule,
+        CarbonImmutable $breakOut,
+    ): CarbonImmutable {
+        $breakIn = $breakOut->startOfDay()
+            ->addDays((int) ($rule['in_day_offset'] ?? 0))
+            ->setTimeFromTimeString((string) $rule['in']);
+
+        return $breakIn->lessThanOrEqualTo($breakOut)
+            ? $breakIn->addDay()
+            : $breakIn;
+    }
+
+    /**
+     * @param  list<string>  $notes
+     * @return array{
+     *     worked_hours: float,
+     *     overtime_hours: float,
+     *     holiday_worked_hours: float,
+     *     holiday_overtime_hours: float,
+     *     night_shift_allowance: float,
+     *     requires_review: bool,
+     *     is_half_day: bool,
+     *     is_two_punch_break_exit: bool,
+     *     notes: list<string>
+     * }
+     */
+    private function employeeResult(
+        AttendanceSchedule $schedule,
+        float $workedHours,
+        float $overtimeHours,
+        float $nightShiftAllowance,
+        bool $requiresReview,
+        array $notes,
+    ): array {
+        if ($nightShiftAllowance > 0) {
+            $notes[] = 'Shift malam: tambahan allowance 1 jam lembur.';
+        }
+
+        if ($schedule->isHolidayPay) {
+            $notes[] = $schedule->holidayName
+                ? "Kerja pada libur {$schedule->holidayName}; jam kerja dan lembur dikali 2."
+                : 'Kerja pada hari Minggu; jam kerja dan lembur dikali 2.';
+
+            return [
+                'worked_hours' => 0.0,
+                'overtime_hours' => 0.0,
+                'holiday_worked_hours' => (float) ($workedHours * 2),
+                'holiday_overtime_hours' => (float) ($overtimeHours * 2),
+                'night_shift_allowance' => $nightShiftAllowance,
+                'requires_review' => $requiresReview,
+                'is_half_day' => false,
+                'is_two_punch_break_exit' => false,
+                'notes' => $notes,
+            ];
+        }
+
+        return [
+            'worked_hours' => $workedHours,
+            'overtime_hours' => $overtimeHours,
+            'holiday_worked_hours' => 0.0,
+            'holiday_overtime_hours' => 0.0,
+            'night_shift_allowance' => $nightShiftAllowance,
+            'requires_review' => $requiresReview,
+            'is_half_day' => false,
+            'is_two_punch_break_exit' => false,
+            'notes' => $notes,
+        ];
+    }
+
     public function expectedBreakReturnTime(
         AttendanceSchedule $schedule,
         ?CarbonImmutable $firstOut,
@@ -307,6 +680,20 @@ class AttendanceTimeCalculator
             ->setTimeFromTimeString($schedule->breakWindowEnd);
 
         return $returnTime->lessThanOrEqualTo($firstOut)
+            ? $returnTime->addDay()
+            : $returnTime;
+    }
+
+    private function scheduledBreakReturnTime(AttendanceSchedule $schedule): ?CarbonImmutable
+    {
+        if ($schedule->breakWindowEnd === null) {
+            return null;
+        }
+
+        $returnTime = $schedule->expectedCheckIn->startOfDay()
+            ->setTimeFromTimeString($schedule->breakWindowEnd);
+
+        return $returnTime->lessThanOrEqualTo($schedule->expectedCheckIn)
             ? $returnTime->addDay()
             : $returnTime;
     }

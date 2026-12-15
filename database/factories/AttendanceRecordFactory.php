@@ -23,6 +23,7 @@ class AttendanceRecordFactory extends Factory
             'first_in' => $firstIn,
             'first_out' => $firstOut,
             'worked_hours' => 8,
+            'standard_work_hours' => 8,
             'worked_days' => 1,
             'overtime_hours' => fake()->randomElement([0, 0, 0.5, 1, 1.5]),
             'notes' => fake()->optional()->sentence(),

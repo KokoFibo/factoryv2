@@ -57,6 +57,7 @@ return [
                 'night_shift_allowance' => ['label' => 'Shift Malam', 'type' => 'hours', 'sort' => 'night_shift_allowance', 'width' => 115, 'visible' => true],
                 'holiday_worked_hours' => ['label' => 'Kerja Libur x2', 'type' => 'hours', 'sort' => 'holiday_worked_hours', 'width' => 125, 'visible' => true],
                 'holiday_overtime_hours' => ['label' => 'Lembur Libur x2', 'type' => 'hours', 'sort' => 'holiday_overtime_hours', 'width' => 135, 'visible' => true],
+                'payroll_method' => ['label' => 'Metode Penggajian', 'type' => 'attendance-payroll-method', 'sort' => 'payroll_method', 'width' => 150, 'visible' => true],
                 'notes' => ['label' => 'Catatan', 'type' => 'attendance-notes', 'sort' => 'notes', 'width' => 220, 'visible' => true],
                 'company' => ['label' => 'Company', 'type' => 'string', 'value' => 'employee.company', 'sort' => 'employee.company', 'width' => 150, 'visible' => false],
                 'directorate' => ['label' => 'Directorate', 'type' => 'string', 'value' => 'employee.directorate', 'sort' => 'employee.directorate', 'width' => 160, 'visible' => false],

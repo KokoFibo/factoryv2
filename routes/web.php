@@ -280,6 +280,8 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
             ->name('developer-settings.admin-salary-limit.update');
         Route::put('/developer-settings/attendance-tolerance', [DeveloperSettingsController::class, 'updateAttendanceTolerance'])
             ->name('developer-settings.attendance-tolerance.update');
+        Route::put('/developer-settings/attendance-required-punch-count', [DeveloperSettingsController::class, 'updateAttendanceRequiredPunchCount'])
+            ->name('developer-settings.attendance-required-punch-count.update');
         Route::put('/developer-settings/application-settings', [DeveloperSettingsController::class, 'updateApplicationSettings'])
             ->name('developer-settings.application-settings.update');
         Route::put('/developer-settings/leave-policy', [DeveloperSettingsController::class, 'updateLeavePolicy'])

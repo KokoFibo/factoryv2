@@ -57,7 +57,6 @@ class DashboardController extends Controller
         $halfDayAttendance = [
             'record_count' => 0,
             'employee_count' => 0,
-            'threshold_hours' => 8,
             'records' => [],
         ];
         if ($canManagePayroll) {

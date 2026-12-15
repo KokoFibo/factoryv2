@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable([
     'admin_salary_limit',
     'attendance_tolerance_minutes',
+    'attendance_required_punch_count',
     'attendance_manual_hours_enabled',
 ])]
 class AdminVisibilitySetting extends Model
@@ -27,6 +28,7 @@ class AdminVisibilitySetting extends Model
         return [
             'admin_salary_limit' => 'integer',
             'attendance_tolerance_minutes' => 'integer',
+            'attendance_required_punch_count' => 'integer',
             'attendance_manual_hours_enabled' => 'boolean',
         ];
     }

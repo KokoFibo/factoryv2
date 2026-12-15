@@ -34,6 +34,7 @@ return new class extends Migration
             $table->unsignedTinyInteger('overtime_in_day_offset')->default(0);
             $table->unsignedTinyInteger('overtime_out_day_offset')->default(0);
             $table->decimal('worked_hours', 6, 1)->default(0);
+            $table->decimal('standard_work_hours', 4, 1)->default(0);
             $table->decimal('worked_days', 5, 1)->default(1);
             $table->decimal('overtime_hours', 6, 1)->default(0);
             $table->decimal('holiday_worked_hours', 6, 1)->default(0);

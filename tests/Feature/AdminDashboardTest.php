@@ -73,6 +73,7 @@ test('dashboard renders education turnover and half-day statistics for the selec
         'attendance_date' => '2026-12-02',
         'status' => 'present',
         'worked_hours' => 7,
+        'standard_work_hours' => 14,
         'late_penalty_hours' => null,
         'holiday_worked_hours' => 0,
     ]);
@@ -88,6 +89,7 @@ test('dashboard renders education turnover and half-day statistics for the selec
         'attendance_date' => '2026-12-03',
         'status' => 'late',
         'worked_hours' => 7,
+        'standard_work_hours' => 16,
         'late_penalty_hours' => 1,
         'holiday_worked_hours' => 0,
     ]);
@@ -95,6 +97,7 @@ test('dashboard renders education turnover and half-day statistics for the selec
         'attendance_date' => '2026-12-04',
         'status' => 'present',
         'worked_hours' => 6,
+        'standard_work_hours' => 14,
         'late_penalty_hours' => null,
         'holiday_worked_hours' => 0,
     ]);
@@ -120,9 +123,10 @@ test('dashboard renders education turnover and half-day statistics for the selec
             ->where('turnoverByCompany.items.0.closing', 3)
             ->where('turnoverByCompany.items.1.company_name', 'Company B')
             ->where('turnoverByCompany.items.1.left', 1)
-            ->where('halfDayAttendance.record_count', 2)
-            ->where('halfDayAttendance.employee_count', 2)
-            ->where('stats.halfDayEmployees', 2));
+            ->where('halfDayAttendance.record_count', 1)
+            ->where('halfDayAttendance.employee_count', 1)
+            ->where('halfDayAttendance.records.0.half_day_threshold_hours', 7)
+            ->where('stats.halfDayEmployees', 1));
 });
 
 test('dashboard renders yearly turnover by company', function () {

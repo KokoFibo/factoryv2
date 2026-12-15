@@ -21,6 +21,7 @@ class AttendanceImportService
         private AttendanceScheduleResolver $scheduleResolver,
         private AttendanceTimeCalculator $timeCalculator,
         private AttendanceLatenessCalculator $latenessCalculator,
+        private AttendancePolicySettings $policySettings,
         private PayrollAuditService $payrollAuditService,
     ) {}
 
@@ -87,13 +88,20 @@ class AttendanceImportService
             $clockPunches = array_slice($effectivePunches, 0, 6);
             $firstPunch = $clockPunches[0]['punched_at'];
             $lastPunch = $clockPunches[array_key_last($clockPunches)]['punched_at'];
+            $requiredPunchCount = $this->policySettings->minimumPunchCount(
+                $karyawan,
+                $schedule,
+            );
             $slotPunches = $this->clockSlotPunches(
                 $effectivePunches,
                 $schedule,
+                $requiredPunchCount,
+                $this->policySettings->isMonthlyEmployee($karyawan),
             );
             $timeSummary = $this->timeCalculator->calculate(
                 $schedule,
                 array_values($slotPunches),
+                $karyawan,
             );
             $lateness = $this->latenessCalculator->calculate(
                 $schedule,
@@ -103,8 +111,17 @@ class AttendanceImportService
                 $slotPunches['second_out']['punched_at'] ?? null,
                 $timeSummary['is_half_day'] || $timeSummary['is_two_punch_break_exit'],
             );
-            $lateMinutes = $lateness['total_minutes'];
-            $isLate = $lateness['is_late'];
+            $usesNewEmployeePolicy = ! in_array(
+                $schedule->profile,
+                ['security', 'qc_aging'],
+                true,
+            );
+            $lateMinutes = $usesNewEmployeePolicy
+                ? $lateness['arrival_late_minutes']
+                : $lateness['total_minutes'];
+            $isLate = $usesNewEmployeePolicy
+                ? $lateness['arrival_late_minutes'] > 0
+                : $lateness['is_late'];
             $nightShiftAllowance = $timeSummary['night_shift_allowance'];
 
             if ($schedule->shift === 'night' && $isLate && $nightShiftAllowance > 0) {
@@ -116,6 +133,7 @@ class AttendanceImportService
             $hasMissingPunch = ! $this->timeCalculator->hasCompleteEntryAndExit(
                 array_values($slotPunches),
                 $schedule->profile,
+                $requiredPunchCount,
             );
             $hasDuplicatePunch = $duplicateCount > 0;
             $ignoredPunchCount = max(
@@ -129,20 +147,25 @@ class AttendanceImportService
             $checkOutDifference = $this->minuteDifference($schedule->expectedCheckOut, $lastPunch);
             $earlyLeaveMinutes = $schedule->profile !== 'security'
                 && (
-                    $schedule->profile !== 'qc_aging'
+                    $usesNewEmployeePolicy
+                    || $schedule->profile !== 'qc_aging'
                     || $schedule->expectedCheckIn->isSaturday()
                 )
                 && ! $timeSummary['is_half_day']
                 && ! $hasMissingPunch
                 ? max(0, -$checkOutDifference)
                 : 0;
-            $latePenaltyHours = $lateness['penalty_hours'] > 0
-                ? $lateness['penalty_hours']
-                : null;
-            $timeSummary = $this->timeCalculator->deductWorkHours(
-                $timeSummary,
-                $lateness['penalty_hours'],
-            );
+            $latePenaltyHours = null;
+
+            if (! $usesNewEmployeePolicy) {
+                $latePenaltyHours = $lateness['penalty_hours'] > 0
+                    ? $lateness['penalty_hours']
+                    : null;
+                $timeSummary = $this->timeCalculator->deductWorkHours(
+                    $timeSummary,
+                    $lateness['penalty_hours'],
+                );
+            }
             $existingRecord = $existingRecords->get($karyawan->id);
             $preservedReview = ($existingRecord?->requires_review ?? false)
                 && ! $hasMissingPunch
@@ -194,6 +217,7 @@ class AttendanceImportService
                 'expected_check_out' => $schedule->expectedCheckOut->format('H:i:s'),
                 'last_out_day_offset' => $lastOutDayOffset,
                 'worked_hours' => $timeSummary['worked_hours'],
+                'standard_work_hours' => $schedule->standardWorkHours,
                 'worked_days' => $timeSummary['is_half_day'] ? 0.5 : 1,
                 'overtime_hours' => $timeSummary['overtime_hours'],
                 'holiday_worked_hours' => $timeSummary['holiday_worked_hours'],
@@ -309,6 +333,7 @@ class AttendanceImportService
                     'expected_check_out',
                     'last_out_day_offset',
                     'worked_hours',
+                    'standard_work_hours',
                     'worked_days',
                     'overtime_hours',
                     'holiday_worked_hours',
@@ -479,6 +504,8 @@ class AttendanceImportService
     private function clockSlotPunches(
         array $effectivePunches,
         AttendanceSchedule $schedule,
+        ?int $requiredPunchCount = null,
+        bool $isMonthlyEmployee = false,
     ): array {
         if ($schedule->profile === 'security' && $schedule->expectedPunchCount <= 2) {
             return [
@@ -504,6 +531,19 @@ class AttendanceImportService
                 array_slice($effectivePunches, 0, 6),
                 $schedule,
             );
+        }
+
+        if ($requiredPunchCount === 2 && count($effectivePunches) === 2) {
+            return $isMonthlyEmployee
+                ? $this->monthlyTwoPunchSlots($effectivePunches, $schedule)
+                : [
+                    'first_in' => $effectivePunches[0],
+                    'first_out' => null,
+                    'second_in' => null,
+                    'second_out' => $effectivePunches[1],
+                    'overtime_in' => null,
+                    'overtime_out' => null,
+                ];
         }
 
         $breakWindowSlots = $this->breakWindowClockSlots($effectivePunches, $schedule);
@@ -764,6 +804,76 @@ class AttendanceImportService
         }
 
         return $punchMinutes >= $startMinutes || $punchMinutes <= $endMinutes;
+    }
+
+    /**
+     * @param  list<array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}>  $punches
+     * @return array<string, array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null>
+     */
+    private function monthlyTwoPunchSlots(
+        array $punches,
+        AttendanceSchedule $schedule,
+    ): array {
+        $slots = array_fill_keys([
+            'first_in',
+            'first_out',
+            'second_in',
+            'second_out',
+            'overtime_in',
+            'overtime_out',
+        ], null);
+        [$first, $second] = $punches;
+
+        if ($schedule->breakWindowStart === null || $schedule->breakWindowEnd === null) {
+            $slots['first_in'] = $first;
+            $slots['second_out'] = $second;
+
+            return $slots;
+        }
+
+        if (! $this->isWithinBreakWindow(
+            $first['punched_at'],
+            $schedule->breakWindowStart,
+            $schedule->breakWindowEnd,
+        )) {
+            $slots['first_in'] = $first;
+            $slots[$this->isWithinBreakWindow(
+                $second['punched_at'],
+                $schedule->breakWindowStart,
+                $schedule->breakWindowEnd,
+            ) ? 'first_out' : 'second_out'] = $second;
+
+            return $slots;
+        }
+
+        $breakStartsAt = $schedule->expectedCheckIn->startOfDay()
+            ->setTimeFromTimeString($schedule->breakWindowStart);
+        $breakEndsAt = $schedule->expectedCheckIn->startOfDay()
+            ->setTimeFromTimeString($schedule->breakWindowEnd);
+
+        if ($breakStartsAt->lessThan($schedule->expectedCheckIn)) {
+            $breakStartsAt = $breakStartsAt->addDay();
+        }
+
+        if ($breakEndsAt->lessThanOrEqualTo($breakStartsAt)) {
+            $breakEndsAt = $breakEndsAt->addDay();
+        }
+
+        $startsFirst = abs($first['punched_at']->getTimestamp() - $breakStartsAt->getTimestamp())
+            <= abs($first['punched_at']->getTimestamp() - $breakEndsAt->getTimestamp());
+        $slots[$startsFirst ? 'first_out' : 'second_in'] = $first;
+
+        if (! $this->isWithinBreakWindow(
+            $second['punched_at'],
+            $schedule->breakWindowStart,
+            $schedule->breakWindowEnd,
+        )) {
+            $slots['second_out'] = $second;
+        } elseif ($startsFirst) {
+            $slots['second_in'] = $second;
+        }
+
+        return $slots;
     }
 
     /**

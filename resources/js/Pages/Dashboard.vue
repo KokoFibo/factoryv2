@@ -164,7 +164,6 @@ function formatDate(value) {
             <section aria-labelledby="dashboard-summary-heading">
                 <div class="mb-3 flex items-center justify-between gap-4">
                     <h2 id="dashboard-summary-heading" class="text-lg font-bold tracking-tight text-slate-950 dark:text-white">Ringkasan utama</h2>
-                    <span class="text-xs font-medium text-slate-400 dark:text-slate-500">Data langsung dari MySQL</span>
                 </div>
 
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -304,7 +303,7 @@ function formatDate(value) {
                         <div>
                             <h2 class="text-base font-bold text-slate-950 dark:text-white">Karyawan masuk setengah hari</h2>
                             <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">
-                                Jam kerja sebelum potongan keterlambatan kurang dari {{ halfDayAttendance.threshold_hours }} jam.
+                                Jam kerja sebelum potongan keterlambatan kurang dari 50% maksimum jam kerja reguler. Nilai tepat 50% tidak termasuk.
                             </p>
                         </div>
                         <div class="flex flex-wrap gap-2">
@@ -316,7 +315,7 @@ function formatDate(value) {
                 <template #content>
                     <DataTable :value="halfDayAttendance.records" paginator :rows="8" :rows-per-page-options="[8, 15, 25]" scrollable>
                         <template #empty>
-                            <EmptyState title="Tidak ada kerja setengah hari" description="Tidak ada jam kerja di bawah 8 jam setelah potongan keterlambatan dikeluarkan." icon="pi pi-clock" />
+                            <EmptyState title="Tidak ada kerja setengah hari" description="Tidak ada jam kerja di bawah 50% maksimum jadwal reguler setelah potongan keterlambatan dikeluarkan." icon="pi pi-clock" />
                         </template>
                         <Column header="Tanggal" style="min-width: 105px">
                             <template #body="{ data }">{{ formatDate(data.attendance_date) }}</template>

@@ -56,7 +56,7 @@ function drop(event) {
             :class="dropActive
                 ? 'border-brand-400 bg-brand-50 ring-2 ring-brand-200 dark:border-brand-400 dark:bg-brand-500/10 dark:ring-brand-500/30'
                 : late
-                    ? 'border-orange-300 bg-orange-50 ring-1 ring-orange-200 dark:border-orange-500/50 dark:bg-orange-500/10 dark:ring-orange-500/30'
+                    ? 'border-blue-300 bg-blue-50 ring-1 ring-blue-200 dark:border-blue-500/50 dark:bg-blue-500/10 dark:ring-blue-500/30'
                     : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900'"
             @dragover="dragOver"
             @drop="drop"
@@ -83,7 +83,7 @@ function drop(event) {
                 :model-value="modelValue"
                 type="time"
                 class="min-w-0 flex-1"
-                :class="{ 'font-semibold text-orange-700 dark:text-orange-300': late }"
+                :class="{ 'font-semibold text-blue-700 dark:text-blue-300': late }"
                 :invalid="invalid"
                 :disabled="disabled"
                 :aria-label="label"
@@ -106,7 +106,7 @@ function drop(event) {
     <span
         v-else
         class="inline-flex items-center gap-1.5 whitespace-nowrap"
-        :class="late ? 'rounded-md bg-orange-50 px-1.5 py-0.5 font-semibold text-orange-700 ring-1 ring-orange-200 dark:bg-orange-500/10 dark:text-orange-300 dark:ring-orange-500/30' : ''"
+        :class="late ? 'rounded-md bg-blue-50 px-1.5 py-0.5 font-semibold text-blue-700 ring-1 ring-blue-200 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-500/30' : ''"
         :title="late ? 'Jam ini menyebabkan keterlambatan' : null"
     >
         <span>{{ displayValue || "-" }}</span>

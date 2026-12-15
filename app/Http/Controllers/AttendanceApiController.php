@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\AttendanceRecord;
 use App\Models\Karyawan;
 use App\Models\LeaveRequest;
+use App\Support\Attendance\AttendancePolicySettings;
+use App\Support\Attendance\AttendanceRecordEditor;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -49,8 +51,11 @@ class AttendanceApiController extends Controller
         ]);
     }
 
-    public function clock(Request $request): JsonResponse
-    {
+    public function clock(
+        Request $request,
+        AttendanceRecordEditor $recordEditor,
+        AttendancePolicySettings $policySettings,
+    ): JsonResponse {
         $employee = $this->employee($request);
         $data = $request->validate(['slot' => ['required', Rule::in(self::SLOTS)]]);
         $record = AttendanceRecord::query()->firstOrCreate([
@@ -68,14 +73,33 @@ class AttendanceApiController extends Controller
             throw ValidationException::withMessages(['slot' => 'Slot ini sudah tercatat.']);
         }
 
-        if ($previous && ! $record->{$previous}) {
+        $monthlyTwoPunchCheckout = $policySettings->isMonthlyEmployee($employee)
+            && $slot === 'second_out'
+            && ! $record->first_out
+            && ! $record->second_in
+            && $record->first_in;
+
+        if ($previous && ! $record->{$previous} && ! $monthlyTwoPunchCheckout) {
             throw ValidationException::withMessages(['slot' => 'Catat jam sebelumnya terlebih dahulu.']);
         }
 
-        $record->{$slot} = now()->format('H:i:s');
-        $record->worked_hours = $this->workedHours($record);
-        $record->has_missing_punch = ! ($record->first_in && $record->first_out);
-        $record->save();
+        $slotTimes = [];
+
+        foreach (self::SLOTS as $slotName) {
+            $slotTimes[$slotName] = $slotName === $slot
+                ? now()->format('H:i:s')
+                : $record->{$slotName};
+        }
+
+        $record = $recordEditor->save(
+            karyawan: $employee,
+            attendanceDate: $record->attendance_date->toImmutable(),
+            status: $record->status,
+            slotTimes: $slotTimes,
+            recordedBy: null,
+            existingRecord: $record,
+            preserveExistingReview: false,
+        );
 
         return response()->json([
             'message' => 'Jam attendance tercatat.',
@@ -155,23 +179,5 @@ class AttendanceApiController extends Controller
             'requires_review' => $record->requires_review,
             'notes' => $record->notes,
         ];
-    }
-
-    private function workedHours(AttendanceRecord $record): float
-    {
-        $minutes = 0;
-        $date = CarbonImmutable::parse($record->attendance_date);
-
-        foreach ([['first_in', 'first_out'], ['second_in', 'second_out'], ['overtime_in', 'overtime_out']] as [$startField, $endField]) {
-            if (! $record->{$startField} || ! $record->{$endField}) {
-                continue;
-            }
-
-            $start = $date->setTimeFromTimeString($record->{$startField});
-            $end = $date->setTimeFromTimeString($record->{$endField});
-            $minutes += $start->diffInMinutes($end->lessThan($start) ? $end->addDay() : $end);
-        }
-
-        return round($minutes / 60, 1);
     }
 }

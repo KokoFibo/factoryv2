@@ -49,6 +49,7 @@ class AttendanceDatabaseImportService
         'expected_check_out',
         'last_out_day_offset',
         'worked_hours',
+        'standard_work_hours',
         'worked_days',
         'overtime_hours',
         'holiday_worked_hours',
@@ -76,6 +77,10 @@ class AttendanceDatabaseImportService
 
     public function __construct(
         private PayrollAuditService $payrollAuditService,
+        private AttendanceScheduleResolver $scheduleResolver,
+        private AttendanceTimeCalculator $timeCalculator,
+        private AttendanceLatenessCalculator $latenessCalculator,
+        private AttendancePolicySettings $policySettings,
     ) {}
 
     /**
@@ -483,7 +488,17 @@ class AttendanceDatabaseImportService
     private function employeesById(array $employeeIds): Collection
     {
         return Karyawan::query()
-            ->select(['id', 'nip', 'nama'])
+            ->select([
+                'id',
+                'nip',
+                'nama',
+                'company_id',
+                'directorate_id',
+                'department_id',
+                'jabatan_id',
+                'outsource',
+                'metode_penggajian',
+            ])
             ->whereIn('id', $employeeIds)
             ->get()
             ->keyBy('id');
@@ -500,17 +515,52 @@ class AttendanceDatabaseImportService
         int $recordedBy,
     ): array {
         $slotPunches = $this->slotPunches($source, $date);
-        $sourceIsNight = ($source->shift ?? null) === 'Malam'
-            || (int) ($source->shift_malam ?? 0) === 1;
         $presentPunches = array_values(array_filter($slotPunches));
+        $firstPunch = $slotPunches['first_in']['punched_at'] ?? $date->setTime(8, 0);
         $lastPunch = $presentPunches === []
             ? null
             : $presentPunches[array_key_last($presentPunches)]['punched_at'];
+        $schedule = $this->scheduleResolver->resolve(
+            $employee,
+            $date,
+            $firstPunch,
+        );
+        $requiredPunchCount = $this->policySettings->minimumPunchCount(
+            $employee,
+            $schedule,
+        );
+        $timeSummary = $this->timeCalculator->calculate(
+            $schedule,
+            array_values($slotPunches),
+            $employee,
+        );
+        $lateness = $this->latenessCalculator->calculate(
+            $schedule,
+            $slotPunches['first_in']['punched_at'] ?? null,
+            $slotPunches['first_out']['punched_at'] ?? null,
+            $slotPunches['second_in']['punched_at'] ?? null,
+            $slotPunches['second_out']['punched_at'] ?? null,
+            $timeSummary['is_half_day'] || $timeSummary['is_two_punch_break_exit'],
+        );
+        $usesNewEmployeePolicy = ! in_array(
+            $schedule->profile,
+            ['security', 'qc_aging'],
+            true,
+        );
+        $isLate = $usesNewEmployeePolicy
+            ? $lateness['arrival_late_minutes'] > 0
+            : $lateness['is_late'];
+        $lateMinutes = $usesNewEmployeePolicy
+            ? $lateness['arrival_late_minutes']
+            : $lateness['total_minutes'];
         $hasSourceNoScan = $this->hasText($source->no_scan) || $this->hasText($source->no_scan_history);
         $hasSourceLateFlag = (int) $source->late > 0 || (string) $source->late_history === '1';
         $hasMissingPunch = $hasSourceNoScan
-            || ! isset($slotPunches['first_in'])
-            || $lastPunch === null;
+            || ! $this->timeCalculator->hasCompleteEntryAndExit(
+                array_values($slotPunches),
+                $schedule->profile,
+                $requiredPunchCount,
+            );
         $notes = [];
 
         if ($hasSourceNoScan) {
@@ -521,25 +571,55 @@ class AttendanceDatabaseImportService
             $notes[] = 'Sumber database menandai terlambat.';
         }
 
-        if ((float) ($source->total_jam_kerja ?? 0) < 0) {
-            $notes[] = 'Nilai total jam kerja source negatif dan disalin apa adanya.';
+        $nightShiftAllowance = $timeSummary['night_shift_allowance'];
+
+        if ($schedule->shift === 'night' && $isLate && $nightShiftAllowance > 0) {
+            $nightShiftAllowance = 0.0;
+            $timeSummary['notes'][] = 'Allowance shift malam tidak diberikan karena ada keterlambatan.';
         }
 
+        $earlyLeaveMinutes = $schedule->profile !== 'security'
+            && (
+                $usesNewEmployeePolicy
+                || $schedule->profile !== 'qc_aging'
+                || $schedule->expectedCheckIn->isSaturday()
+            )
+            && ! $timeSummary['is_half_day']
+            && $lastPunch !== null
+            && ! $hasMissingPunch
+            ? max(0, (int) round(
+                ($schedule->expectedCheckOut->getTimestamp() - $lastPunch->getTimestamp()) / 60,
+            ))
+            : 0;
+        $latePenaltyHours = null;
+
+        if (! $usesNewEmployeePolicy) {
+            $latePenaltyHours = $lateness['penalty_hours'] > 0
+                ? $lateness['penalty_hours']
+                : null;
+            $timeSummary = $this->timeCalculator->deductWorkHours(
+                $timeSummary,
+                $lateness['penalty_hours'],
+            );
+        }
+
+        $notes = [
+            ...$notes,
+            ...$lateness['notes'],
+            ...$timeSummary['notes'],
+            ...$schedule->reviewNotes,
+        ];
         $requiresReview = $hasMissingPunch
-            || (float) ($source->total_jam_kerja ?? 0) < 0
             || $hasSourceNoScan
+            || $timeSummary['requires_review']
             || ($existingRecord?->requires_review ?? false);
-        $holidayWorkedHours = (float) ($source->total_jam_kerja_libur ?? 0);
-        $holidayOvertimeHours = (float) ($source->total_jam_lembur_libur ?? 0);
 
         return [
             'karyawan_id' => $employee->id,
             'attendance_date' => $date->toDateString(),
-            'status' => $presentPunches === []
-                ? 'absent'
-                : ($hasSourceLateFlag ? 'late' : 'present'),
-            'shift' => $sourceIsNight ? 'night' : 'day',
-            'schedule_profile' => null,
+            'status' => $isLate ? 'late' : 'present',
+            'shift' => $schedule->shift,
+            'schedule_profile' => $schedule->profile,
             'first_in' => $this->punchTime($slotPunches, 'first_in'),
             'first_out' => $this->punchTime($slotPunches, 'first_out'),
             'first_out_day_offset' => $this->punchDayOffset($slotPunches, 'first_out'),
@@ -551,24 +631,25 @@ class AttendanceDatabaseImportService
             'second_out_day_offset' => $this->punchDayOffset($slotPunches, 'second_out'),
             'overtime_in_day_offset' => $this->punchDayOffset($slotPunches, 'overtime_in'),
             'overtime_out_day_offset' => $this->punchDayOffset($slotPunches, 'overtime_out'),
-            'expected_check_in' => null,
-            'expected_check_out' => null,
+            'expected_check_in' => $schedule->expectedCheckIn->format('H:i:s'),
+            'expected_check_out' => $schedule->expectedCheckOut->format('H:i:s'),
             'last_out_day_offset' => $lastPunch === null
                 ? 0
                 : (int) $date->diffInDays($lastPunch->startOfDay()),
-            'worked_hours' => (float) ($source->total_jam_kerja ?? 0),
-            'worked_days' => (float) ($source->total_hari_kerja ?? 0),
-            'overtime_hours' => (float) ($source->total_jam_lembur ?? 0),
-            'holiday_worked_hours' => $holidayWorkedHours,
-            'holiday_overtime_hours' => $holidayOvertimeHours,
-            'night_shift_allowance' => max(0.0, (float) ($source->shift_malam ?? 0)),
+            'worked_hours' => $timeSummary['worked_hours'],
+            'standard_work_hours' => $schedule->standardWorkHours,
+            'worked_days' => $timeSummary['is_half_day'] ? 0.5 : 1,
+            'overtime_hours' => $timeSummary['overtime_hours'],
+            'holiday_worked_hours' => $timeSummary['holiday_worked_hours'],
+            'holiday_overtime_hours' => $timeSummary['holiday_overtime_hours'],
+            'night_shift_allowance' => $nightShiftAllowance,
             'raw_punch_count' => count($presentPunches),
             'effective_punch_count' => count($presentPunches),
             'duplicate_punch_count' => 0,
             'ignored_punch_count' => 0,
-            'late_minutes' => max(0, (int) ($source->late ?? 0)),
-            'late_penalty_hours' => null,
-            'early_leave_minutes' => 0,
+            'late_minutes' => $lateMinutes,
+            'late_penalty_hours' => $latePenaltyHours,
+            'early_leave_minutes' => $earlyLeaveMinutes,
             'has_missing_punch' => $hasMissingPunch,
             'has_duplicate_punch' => false,
             'requires_review' => $requiresReview,
@@ -583,8 +664,8 @@ class AttendanceDatabaseImportService
                 : $existingRecord?->review_resolution_note,
             'comparison_notes' => $notes === [] ? null : implode(' ', array_unique($notes)),
             'recorded_by' => $recordedBy,
-            'calendar_override_id' => null,
-            'is_holiday_pay' => $holidayWorkedHours > 0 || $holidayOvertimeHours > 0,
+            'calendar_override_id' => $schedule->calendarOverrideId,
+            'is_holiday_pay' => $schedule->isHolidayPay,
         ];
     }
 

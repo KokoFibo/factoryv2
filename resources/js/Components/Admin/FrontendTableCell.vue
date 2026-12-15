@@ -40,7 +40,7 @@ function employeeStatusSeverity(status) {
 function attendanceStatusSeverity(status) {
     return {
         present: "success",
-        late: "warn",
+        late: "info",
         leave: "info",
         sick: "warn",
         permission: "info",
@@ -75,9 +75,9 @@ function attendanceStatusSeverity(status) {
 
     <template v-else-if="page === 'attendance'">
         <div v-if="column.key === 'status'" class="flex flex-wrap gap-1">
-            <Tag :severity="attendanceStatusSeverity(data.status)">{{ data.status_label }}</Tag>
-            <Tag v-if="data.requires_review" severity="danger">Perlu review</Tag>
-            <Tag v-else-if="data.review_resolved_at" severity="success">Done review</Tag>
+            <Tag :severity="attendanceStatusSeverity(data.status)" class="!px-2 !py-0.5 !text-xs !leading-4">{{ data.status_label }}</Tag>
+            <Tag v-if="data.requires_review" severity="danger" class="!px-2 !py-0.5 !text-xs !leading-4">Review</Tag>
+            <Tag v-else-if="data.review_resolved_at" severity="success" class="!px-2 !py-0.5 !text-xs !leading-4">Done review</Tag>
         </div>
         <div v-else-if="column.key === 'schedule'">
             <span class="inline-flex rounded-md px-2 py-0.5 text-xs font-semibold" :class="data.shift === 'night' ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'">
@@ -98,14 +98,25 @@ function attendanceStatusSeverity(status) {
             <Tag v-if="data.monthly_review_count > 3" severity="danger">Denda {{ data.monthly_review_count - 3 }} jam</Tag>
         </div>
         <div v-else-if="column.key === 'difference'" class="space-y-1">
-            <Tag v-if="data.late_minutes" severity="warn">Terlambat {{ data.late_minutes }}m</Tag>
-            <Tag v-if="data.early_leave_minutes" severity="danger">Pulang awal {{ data.early_leave_minutes }}m</Tag>
+            <Tag v-if="data.late_minutes" severity="info" class="!px-2 !py-0.5 !text-xs !leading-4">Terlambat {{ data.late_minutes }}m</Tag>
+            <Tag v-if="data.early_leave_minutes" severity="danger" class="!px-2 !py-0.5 !text-xs !leading-4">Pulang awal {{ data.early_leave_minutes }}m</Tag>
             <span v-if="!data.late_minutes && !data.early_leave_minutes" class="text-xs text-slate-400">Dalam jadwal</span>
         </div>
+        <Tag
+            v-else-if="column.key === 'payroll_method'"
+            :severity="data.payroll_method === 'hourly' ? 'info' : data.payroll_method === 'monthly' ? 'success' : 'secondary'"
+        >
+            {{ data.payroll_method_label || "-" }}
+        </Tag>
         <p v-else-if="column.key === 'notes'" class="line-clamp-2 whitespace-normal break-words text-xs leading-4 text-slate-600 dark:text-slate-300">
             {{ data.comparison_notes || data.notes || "-" }}
         </p>
-        <template v-else-if="column.type === 'time'">{{ value() || "—" }}</template>
+        <span
+            v-else-if="column.type === 'time'"
+            :class="(data.late_fields || []).includes(column.key) ? 'font-semibold text-blue-600 dark:text-blue-300' : ''"
+        >
+            {{ value() || "—" }}
+        </span>
         <template v-else-if="column.type === 'hours'">{{ value() ?? 0 }} jam</template>
         <template v-else-if="column.type === 'minutes'">{{ Number(value() || 0).toLocaleString("id-ID") }} menit</template>
         <template v-else>{{ value() ?? "-" }}</template>
