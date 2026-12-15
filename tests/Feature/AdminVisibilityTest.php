@@ -218,6 +218,44 @@ test('attendance tolerance config uses the centralized default', function () {
         ->toBe(AttendancePolicySettings::DEFAULT_TOLERANCE_MINUTES);
 });
 
+test('developer can choose two or four required punches for hourly OS employees', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    AdminVisibilitySetting::factory()->create([
+        'id' => 1,
+        'attendance_required_punch_count' => 4,
+    ]);
+
+    $this->actingAs($developer)
+        ->put(route('admin.developer-settings.attendance-required-punch-count.update'), [
+            'attendance_required_punch_count' => 2,
+        ])
+        ->assertRedirect();
+
+    expect((int) AdminVisibilitySetting::query()->value('attendance_required_punch_count'))
+        ->toBe(2);
+
+    $this->actingAs($developer)
+        ->put(route('admin.developer-settings.attendance-required-punch-count.update'), [
+            'attendance_required_punch_count' => 3,
+        ])
+        ->assertSessionHasErrors('attendance_required_punch_count');
+});
+
+test('developer settings exposes the required punch count', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    AdminVisibilitySetting::factory()->create([
+        'id' => 1,
+        'attendance_required_punch_count' => 2,
+    ]);
+
+    $this->actingAs($developer)
+        ->get('/admin/developer-settings')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('DeveloperSettings/Index')
+            ->where('attendanceRequiredPunchCount', 2));
+});
+
 test('admin roles can export employees', function (int $role, int $status) {
     $user = User::factory()->create(['role' => $role]);
     Karyawan::factory()->create(['nama' => 'Export Employee']);

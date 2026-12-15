@@ -190,6 +190,13 @@ class AttendanceScheduleResolver
             breakRules: $breakRules,
             expectedOvertimeStart: $expectedOvertimeStart,
             expectedOvertimeEnd: $expectedOvertimeEnd,
+            punchRequirementOverride: in_array(
+                $specialSchedule?->expected_punch_count,
+                [2, 4],
+                true,
+            )
+                ? (int) $specialSchedule->expected_punch_count
+                : null,
         );
     }
 

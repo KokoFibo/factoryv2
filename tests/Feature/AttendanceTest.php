@@ -168,6 +168,7 @@ test('admin can manually update attendance hour fields when enabled', function (
     ]);
     $record = AttendanceRecord::factory()->for($employee)->create([
         'attendance_date' => '2026-11-20',
+        'status' => 'absent',
         'worked_hours' => 8,
         'overtime_hours' => 1,
         'holiday_worked_hours' => 0,
@@ -194,7 +195,7 @@ test('admin can manually update attendance hour fields when enabled', function (
         ->night_shift_allowance->toBe('4.0')
         ->recorded_by->toBe($admin->id);
 
-    $auditLog = PayrollAuditLog::query()->firstOrFail();
+    $auditLog = PayrollAuditLog::query()->latest('id')->firstOrFail();
     expect($auditLog)
         ->event_type->toBe('attendance_updated')
         ->subject_type->toBe('attendance_record')
@@ -355,6 +356,128 @@ test('attendance filters records by shift before rendering', function () {
             ->has('options.shifts', 2));
 });
 
+test('attendance filters records by payroll method and exposes its label', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $hourlyEmployee = Karyawan::factory()->create([
+        'nama' => 'Hourly Filter Employee',
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+    $monthlyEmployee = Karyawan::factory()->create([
+        'nama' => 'Monthly Filter Employee',
+        'metode_penggajian' => PayrollMethod::Monthly->value,
+    ]);
+    AttendanceRecord::factory()->for($hourlyEmployee)->create([
+        'attendance_date' => '2026-11-19',
+        'status' => 'present',
+    ]);
+    AttendanceRecord::factory()->for($monthlyEmployee)->create([
+        'attendance_date' => '2026-11-19',
+        'status' => 'present',
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.attendance.index', [
+            'date' => '2026-11-19',
+            'payroll_method' => PayrollMethod::Hourly->value,
+        ]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('records.data', 1)
+            ->where('records.data.0.employee.name', 'Hourly Filter Employee')
+            ->where('records.data.0.payroll_method', 'hourly')
+            ->where('records.data.0.payroll_method_label', 'Per Jam')
+            ->where('filters.payrollMethod', 'hourly')
+            ->has('options.payrollMethods', 2)
+            ->where('extraColumns', function ($columns): bool {
+                $keys = collect($columns)->pluck('key');
+
+                return $keys->search('notes') === $keys->search('payroll_method') + 1;
+            }));
+});
+
+test('attendance sorts records by payroll method in both directions', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $monthlyEmployee = Karyawan::factory()->create([
+        'nama' => 'Monthly Sort Employee',
+        'metode_penggajian' => PayrollMethod::Monthly->value,
+    ]);
+    $hourlyEmployee = Karyawan::factory()->create([
+        'nama' => 'Hourly Sort Employee',
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+    AttendanceRecord::factory()->for($monthlyEmployee)->create([
+        'attendance_date' => '2026-11-19',
+        'status' => 'present',
+        'requires_review' => true,
+        'has_missing_punch' => false,
+    ]);
+    AttendanceRecord::factory()->for($hourlyEmployee)->create([
+        'attendance_date' => '2026-11-19',
+        'status' => 'present',
+        'requires_review' => false,
+        'has_missing_punch' => false,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.attendance.index', [
+            'date' => '2026-11-19',
+            'sort' => 'payroll_method',
+            'direction' => 'asc',
+        ]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('records.data.0.payroll_method', 'hourly')
+            ->where('records.data.1.payroll_method', 'monthly'));
+
+    $this->actingAs($admin)
+        ->get(route('admin.attendance.index', [
+            'date' => '2026-11-19',
+            'sort' => 'payroll_method',
+            'direction' => 'desc',
+        ]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('records.data.0.payroll_method', 'monthly')
+            ->where('records.data.1.payroll_method', 'hourly'));
+});
+
+test('not attending filter also filters employees by payroll method', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $presentMonthly = Karyawan::factory()->create([
+        'nama' => 'Present Monthly Employee',
+        'status_karyawan' => 'PKWT',
+        'metode_penggajian' => PayrollMethod::Monthly->value,
+    ]);
+    Karyawan::factory()->create([
+        'nama' => 'Absent Hourly Employee',
+        'status_karyawan' => 'PKWT',
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+    Karyawan::factory()->create([
+        'nama' => 'Absent Monthly Employee',
+        'status_karyawan' => 'PKWT',
+        'metode_penggajian' => PayrollMethod::Monthly->value,
+    ]);
+    AttendanceRecord::factory()->for($presentMonthly)->create([
+        'attendance_date' => '2026-11-19',
+        'status' => 'present',
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.attendance.index', [
+            'date' => '2026-11-19',
+            'not_attending_only' => 1,
+            'payroll_method' => PayrollMethod::Monthly->value,
+        ]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('records.data', 1)
+            ->where('records.data.0.employee.name', 'Absent Monthly Employee')
+            ->where('records.data.0.payroll_method', 'monthly')
+            ->where('records.data.0.payroll_method_label', 'Per Bulan')
+            ->where('filters.payrollMethod', 'monthly'));
+});
+
 test('attendance tidak hadir filter includes leave sick permission and employees without records', function () {
     $admin = User::factory()->create(['role' => 5]);
     $present = Karyawan::factory()->create([
@@ -487,7 +610,7 @@ test('inline attendance records a night allowance only after night work is calcu
     ], 'night', 0],
 ]);
 
-test('general employee with only entry and midday exit gets half-day hours and requires review', function () {
+test('monthly employee with first in and early second out calculates without review', function () {
     $admin = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'Production']);
     $jabatan = Jabatan::factory()->create(['name' => 'General Worker']);
@@ -517,16 +640,16 @@ test('general employee with only entry and midday exit gets half-day hours and r
 
     expect($record)
         ->status->toBe('present')
-        ->worked_hours->toBe('4.0')
-        ->worked_days->toBe('0.5')
+        ->worked_hours->toBe('3.1')
+        ->worked_days->toBe('1.0')
         ->late_minutes->toBe(0)
         ->late_penalty_hours->toBeNull()
-        ->early_leave_minutes->toBe(0)
-        ->requires_review->toBeTrue()
-        ->comparison_notes->toContain('Kerja setengah hari');
+        ->early_leave_minutes->toBe(296)
+        ->requires_review->toBeFalse()
+        ->comparison_notes->toContain('Dua punch karyawan bulanan dihitung sebagai first in sampai second out');
 });
 
-test('general employee with only first in and first out gets whole-hour work without lateness', function () {
+test('general employee with only first in and first out requires review and records arrival lateness', function () {
     $admin = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'Production']);
     $jabatan = Jabatan::factory()->create(['name' => 'General Worker']);
@@ -554,14 +677,14 @@ test('general employee with only first in and first out gets whole-hour work wit
         ->firstOrFail();
 
     expect($record)
-        ->status->toBe('present')
-        ->worked_hours->toBe('4.0')
+        ->status->toBe('late')
+        ->worked_hours->toBe('3.7')
         ->worked_days->toBe('1.0')
-        ->late_minutes->toBe(0)
+        ->late_minutes->toBe(10)
         ->late_penalty_hours->toBeNull()
         ->early_leave_minutes->toBe(0)
         ->requires_review->toBeTrue()
-        ->comparison_notes->toContain('dibulatkan ke bawah ke jam penuh tanpa keterlambatan');
+        ->comparison_notes->toContain('Dua punch karyawan bulanan hanya membentuk segmen pagi');
 });
 
 test('non-security profiles with only three punches require review', function (
@@ -1188,7 +1311,7 @@ test('late night shift does not receive the extra one-hour allowance', function 
         ->shift->toBe('night')
         ->status->toBe('late')
         ->late_minutes->toBe(10)
-        ->late_penalty_hours->toBe(1)
+        ->late_penalty_hours->toBeNull()
         ->worked_hours->toBe('7.0')
         ->night_shift_allowance->toBe('0.0')
         ->comparison_notes->toContain('Allowance shift malam tidak diberikan karena ada keterlambatan.');
@@ -1352,7 +1475,7 @@ test('saturday regular work uses six hours before lateness is deducted separatel
         ->worked_hours->toBe('5.0')
         ->overtime_hours->toBe('1.0')
         ->late_minutes->toBe(4)
-        ->late_penalty_hours->toBe(1);
+        ->late_penalty_hours->toBeNull();
 });
 
 test('attendance defaults to five rows with missing punch first and supports late filter', function () {
@@ -1655,10 +1778,10 @@ test('changing the regular schedule reopens a resolved attendance review', funct
         ->and($resolvedSchedule->breakWindowStart)->toBe('13:00');
 
     expect($record->refresh())
-        ->status->toBe('late')
+        ->status->toBe('present')
         ->worked_hours->toBe('6.0')
-        ->late_minutes->toBe(120)
-        ->late_penalty_hours->toBe(2)
+        ->late_minutes->toBe(0)
+        ->late_penalty_hours->toBeNull()
         ->requires_review->toBeTrue()
         ->review_resolved_at->toBeNull()
         ->review_resolved_by->toBeNull()
@@ -1720,7 +1843,7 @@ test('saving reviewed attendance without changes preserves review', function () 
         ->review_resolution_note->toBe('Review sebelumnya.');
 });
 
-test('unreviewed attendance keeps its order when edited data changes the selected sort', function () {
+test('selected attendance sort takes precedence over review priority', function () {
     $admin = User::factory()->create(['role' => 5]);
     $pendingEmployee = Karyawan::factory()->create([
         'nip' => 2001,
@@ -1780,9 +1903,9 @@ test('unreviewed attendance keeps its order when edited data changes the selecte
         ]))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->where('records.data.0.employee.name', 'Pending Sort Employee')
-            ->where('records.data.0.requires_review', true)
-            ->where('records.data.1.employee.name', 'Reviewed Sort Employee'));
+            ->where('records.data.0.employee.name', 'Reviewed Sort Employee')
+            ->where('records.data.1.employee.name', 'Pending Sort Employee')
+            ->where('records.data.1.requires_review', true));
 });
 
 test('admin can delete all attendance records for one date', function () {
@@ -1879,10 +2002,10 @@ test('attendance skips employees without punch and updates an incomplete row inl
         ->second_out->toBeNull()
         ->overtime_in->toBe('17:49:00')
         ->overtime_out->toBe('20:06:00')
-        ->worked_hours->toBe('8.0')
-        ->overtime_hours->toBe('2.0')
+        ->worked_hours->toBe('0.0')
+        ->overtime_hours->toBe('0.0')
         ->requires_review->toBeTrue()
-        ->comparison_notes->toContain('Punch keluar reguler (second out) belum tersedia.');
+        ->comparison_notes->toContain('Karyawan bulanan dengan tiga punch wajib review');
 });
 
 test('inline edit recalculates holiday pay from the employee company calendar', function (
@@ -2035,7 +2158,7 @@ test('inline edit removes late status when corrected punches are on schedule', f
             ->where('records.data.0.late_minutes', 0));
 });
 
-test('inline edit marks an early break out as late', function () {
+test('hourly OS early break out changes actual work without becoming a late arrival', function () {
     $admin = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'Production']);
     $jabatan = Jabatan::factory()->create(['name' => 'General Worker']);
@@ -2065,9 +2188,10 @@ test('inline edit marks an early break out as late', function () {
         ->firstOrFail();
 
     expect($record)
-        ->status->toBe('late')
-        ->late_minutes->toBe(1)
-        ->late_penalty_hours->toBe(1)
+        ->status->toBe('present')
+        ->worked_hours->toBe('8.0')
+        ->late_minutes->toBe(0)
+        ->late_penalty_hours->toBeNull()
         ->comparison_notes->toContain('Keluar istirahat 1 menit lebih awal.');
 });
 
@@ -2100,8 +2224,8 @@ test('inline edit applies zero tolerance to the new first break shift', function
         ->firstOrFail();
 
     expect($record)
-        ->late_minutes->toBe(1)
-        ->late_penalty_hours->toBe(1)
+        ->late_minutes->toBe(0)
+        ->late_penalty_hours->toBeNull()
         ->comparison_notes->toContain('Keluar istirahat 1 menit lebih awal.');
 });
 
@@ -2159,7 +2283,7 @@ test('inline edit and late field markers use the developer attendance tolerance'
     expect($record->refresh())
         ->status->toBe('late')
         ->late_minutes->toBe(1)
-        ->late_penalty_hours->toBe(1);
+        ->late_penalty_hours->toBeNull();
 
     $controller = app(AttendanceController::class);
     $latePunchFields = new ReflectionMethod($controller, 'latePunchFields');
@@ -2194,7 +2318,7 @@ test('inline edit reviews attendance when only one break punch exists', function
     expect($record)
         ->requires_review->toBeTrue()
         ->has_missing_punch->toBeTrue()
-        ->comparison_notes->toContain('Punch masuk istirahat (second in) belum tersedia.');
+        ->comparison_notes->toContain('Karyawan bulanan dengan tiga punch wajib review');
 });
 
 test('inline edit reviews attendance when only one overtime punch exists', function () {

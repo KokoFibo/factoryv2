@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Enums\KaryawanStatus;
+use App\Enums\PayrollMethod;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceImport;
 use App\Models\AttendanceRecord;
@@ -71,6 +72,7 @@ class AttendanceController extends Controller
         'employee.directorate' => 'employee_directorates.name',
         'employee.department' => 'employee_departments.name',
         'employee.position' => 'employee_jabatans.name',
+        'payroll_method' => 'employees.metode_penggajian',
         'expected_check_in' => 'attendance_records.expected_check_in',
         'expected_check_out' => 'attendance_records.expected_check_out',
         'early_leave_minutes' => 'attendance_records.early_leave_minutes',
@@ -92,6 +94,9 @@ class AttendanceController extends Controller
         $status = (string) $request->query('status', '');
         $shift = (string) $request->query('shift', '');
         $shift = in_array($shift, ['day', 'night'], true) ? $shift : '';
+        $payrollMethod = PayrollMethod::fromLegacy(
+            (string) $request->query('payroll_method', ''),
+        )?->value ?? '';
         $companyId = (string) $request->query('company_id', '');
         $directorateId = (string) $request->query('directorate_id', '');
         $departmentId = (string) $request->query('department_id', '');
@@ -131,6 +136,7 @@ class AttendanceController extends Controller
                 $directorateId,
                 $departmentId,
                 $jabatanId,
+                $payrollMethod,
                 $search,
                 $sort,
                 $direction,
@@ -144,6 +150,7 @@ class AttendanceController extends Controller
                 $directorateId,
                 $departmentId,
                 $jabatanId,
+                $payrollMethod,
                 $search,
                 $lateOnly,
                 $reviewOnly,
@@ -235,6 +242,7 @@ class AttendanceController extends Controller
                 'date' => $attendanceDate,
                 'status' => $status,
                 'shift' => $shift,
+                'payrollMethod' => $payrollMethod,
                 'companyId' => $companyId,
                 'directorateId' => $directorateId,
                 'departmentId' => $departmentId,
@@ -255,6 +263,10 @@ class AttendanceController extends Controller
                 'shifts' => [
                     ['value' => 'day', 'label' => 'Shift pagi'],
                     ['value' => 'night', 'label' => 'Shift malam'],
+                ],
+                'payrollMethods' => [
+                    ['value' => PayrollMethod::Hourly->value, 'label' => 'Per Jam'],
+                    ['value' => PayrollMethod::Monthly->value, 'label' => 'Per Bulan'],
                 ],
                 'companies' => Company::query()
                     ->whereNotNull('name')
@@ -305,15 +317,22 @@ class AttendanceController extends Controller
         );
     }
 
-    public function store(Request $request): RedirectResponse
-    {
+    public function store(
+        Request $request,
+        AttendanceRecordEditor $recordEditor,
+    ): RedirectResponse {
         Gate::authorize('manage-payroll');
 
         $validated = $this->validateRecord($request);
-        AttendanceRecord::query()->create([
-            ...$validated,
-            'recorded_by' => $request->user()->id,
-        ]);
+        $employee = Karyawan::query()->findOrFail($validated['karyawan_id']);
+        $record = $recordEditor->save(
+            $employee,
+            CarbonImmutable::parse($validated['attendance_date'])->startOfDay(),
+            $validated['status'],
+            $this->legacySlotTimes($validated),
+            $request->user()->id,
+        );
+        $record->update(['notes' => $validated['notes'] ?? null]);
 
         return back()->with('toast', [
             'type' => 'success',
@@ -371,8 +390,11 @@ class AttendanceController extends Controller
         ]));
     }
 
-    public function update(Request $request, AttendanceRecord $attendance): RedirectResponse
-    {
+    public function update(
+        Request $request,
+        AttendanceRecord $attendance,
+        AttendanceRecordEditor $recordEditor,
+    ): RedirectResponse {
         Gate::authorize('manage-payroll');
 
         if ($attendance->leave_request_id !== null) {
@@ -382,10 +404,16 @@ class AttendanceController extends Controller
         }
 
         $validated = $this->validateRecord($request, $attendance);
-        $attendance->update([
-            ...$validated,
-            'recorded_by' => $request->user()->id,
-        ]);
+        $employee = Karyawan::query()->findOrFail($validated['karyawan_id']);
+        $record = $recordEditor->save(
+            $employee,
+            CarbonImmutable::parse($validated['attendance_date'])->startOfDay(),
+            $validated['status'],
+            $this->legacySlotTimes($validated),
+            $request->user()->id,
+            $attendance,
+        );
+        $record->update(['notes' => $validated['notes'] ?? null]);
 
         return back()->with('toast', [
             'type' => 'success',
@@ -564,6 +592,7 @@ class AttendanceController extends Controller
         Request $request,
         AttendanceRecord $attendance,
         AttendanceManualHoursSettings $manualHoursSettings,
+        AttendanceRecordEditor $recordEditor,
     ): RedirectResponse {
         Gate::authorize('manage-payroll');
         abort_unless($manualHoursSettings->enabled(), 403);
@@ -582,6 +611,11 @@ class AttendanceController extends Controller
             'night_shift_allowance' => ['required', 'numeric', 'min:0', 'max:24'],
         ]);
 
+        $attendance = $recordEditor->recalculate(
+            $attendance,
+            $request->user()->id,
+            persist: false,
+        );
         $attendance->update([
             'worked_hours' => round((float) $validated['worked_hours'], 1),
             'overtime_hours' => round((float) $validated['overtime_hours'], 1),
@@ -603,6 +637,7 @@ class AttendanceController extends Controller
      */
     private function attendanceRow(AttendanceRecord $record): array
     {
+        $payrollMethod = $record->karyawan?->metode_penggajian;
         $row = [
             'id' => $record->id,
             'has_attendance' => true,
@@ -610,6 +645,8 @@ class AttendanceController extends Controller
             'attendance_date' => $record->attendance_date->toDateString(),
             'status' => $record->status,
             'status_label' => AttendanceRecord::STATUSES[$record->status] ?? $record->status,
+            'payroll_method' => $payrollMethod?->value,
+            'payroll_method_label' => $this->payrollMethodLabel($payrollMethod),
             'first_in' => $this->shortTime($record->first_in),
             'first_out' => $this->shortTime($record->first_out),
             'first_out_day_offset' => $record->first_out_day_offset,
@@ -694,6 +731,7 @@ class AttendanceController extends Controller
         string $directorateId,
         string $departmentId,
         string $jabatanId,
+        string $payrollMethod,
         string $search,
         bool $lateOnly,
         bool $reviewOnly,
@@ -721,7 +759,7 @@ class AttendanceController extends Controller
             ->select('attendance_records.*')
             ->selectSub($monthlyReviewCount, 'monthly_review_count')
             ->with([
-                'karyawan:id,nip,nama,hp,company_id,directorate_id,department_id,jabatan_id',
+                'karyawan:id,nip,nama,hp,company_id,directorate_id,department_id,jabatan_id,metode_penggajian',
                 'karyawan.company:id,name',
                 'karyawan.directorate:id,name',
                 'karyawan.department:id,name',
@@ -742,15 +780,23 @@ class AttendanceController extends Controller
             ->when($directorateId !== '', fn (Builder $query) => $query->where('employees.directorate_id', $directorateId))
             ->when($departmentId !== '', fn (Builder $query) => $query->where('employees.department_id', $departmentId))
             ->when($jabatanId !== '', fn (Builder $query) => $query->where('employees.jabatan_id', $jabatanId))
+            ->when($payrollMethod !== '', fn (Builder $query) => $query->where('employees.metode_penggajian', $payrollMethod))
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
                     $query->where('employees.nama', 'like', "%{$search}%")
                         ->orWhere('employees.nip', 'like', "%{$search}%");
                 });
             })
+            ->when(
+                $sort !== 'has_missing_punch',
+                fn (Builder $query) => $query->orderBy(self::SORT_COLUMNS[$sort], $direction),
+            )
             ->orderByRaw('CASE WHEN attendance_records.requires_review = 1 THEN 0 ELSE 1 END')
             ->orderByRaw('CASE WHEN attendance_records.requires_review = 1 THEN employees.nip END ASC')
-            ->orderBy(self::SORT_COLUMNS[$sort], $direction)
+            ->when(
+                $sort === 'has_missing_punch',
+                fn (Builder $query) => $query->orderBy(self::SORT_COLUMNS[$sort], $direction),
+            )
             ->orderBy('attendance_records.id');
     }
 
@@ -761,6 +807,7 @@ class AttendanceController extends Controller
         string $directorateId,
         string $departmentId,
         string $jabatanId,
+        string $payrollMethod,
         string $search,
         string $sort,
         string $direction,
@@ -774,6 +821,7 @@ class AttendanceController extends Controller
             $directorateId,
             $departmentId,
             $jabatanId,
+            $payrollMethod,
             $search,
         ): void {
             $query
@@ -790,6 +838,7 @@ class AttendanceController extends Controller
                 ->when($directorateId !== '', fn (Builder $query) => $query->where('directorate_id', $directorateId))
                 ->when($departmentId !== '', fn (Builder $query) => $query->where('department_id', $departmentId))
                 ->when($jabatanId !== '', fn (Builder $query) => $query->where('jabatan_id', $jabatanId))
+                ->when($payrollMethod !== '', fn (Builder $query) => $query->where('metode_penggajian', $payrollMethod))
                 ->when($search !== '', function (Builder $query) use ($search): void {
                     $query->where(function (Builder $query) use ($search): void {
                         $query->where('nama', 'like', "%{$search}%")
@@ -802,7 +851,7 @@ class AttendanceController extends Controller
             ->whereIn('status', ['leave', 'sick', 'permission', 'absent'])
             ->whereHas('karyawan', $employeeFilters)
             ->with([
-                'karyawan:id,nip,nama,hp,company_id,directorate_id,department_id,jabatan_id',
+                'karyawan:id,nip,nama,hp,company_id,directorate_id,department_id,jabatan_id,metode_penggajian',
                 'karyawan.company:id,name',
                 'karyawan.directorate:id,name',
                 'karyawan.department:id,name',
@@ -863,6 +912,7 @@ class AttendanceController extends Controller
      */
     private function notRecordedRow(Karyawan $employee, string $attendanceDate): array
     {
+        $payrollMethod = $employee->metode_penggajian;
         $row = [
             'id' => null,
             'has_attendance' => false,
@@ -870,6 +920,8 @@ class AttendanceController extends Controller
             'attendance_date' => $attendanceDate,
             'status' => 'absent',
             'status_label' => 'Tanpa record',
+            'payroll_method' => $payrollMethod?->value,
+            'payroll_method_label' => $this->payrollMethodLabel($payrollMethod),
             'first_in' => null,
             'first_out' => null,
             'first_out_day_offset' => 0,
@@ -1085,7 +1137,11 @@ class AttendanceController extends Controller
             'status' => ['required', Rule::in(array_keys(AttendanceRecord::STATUSES))],
             'first_in' => ['nullable', 'date_format:H:i'],
             'first_out' => ['nullable', 'date_format:H:i'],
-            'overtime_hours' => ['required', 'numeric', 'min:0', 'max:24'],
+            'second_in' => ['nullable', 'date_format:H:i'],
+            'second_out' => ['nullable', 'date_format:H:i'],
+            'overtime_in' => ['nullable', 'date_format:H:i'],
+            'overtime_out' => ['nullable', 'date_format:H:i'],
+            'overtime_hours' => ['nullable', 'numeric', 'min:0', 'max:24'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -1097,6 +1153,35 @@ class AttendanceController extends Controller
         );
 
         return $validated;
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, string|null>
+     */
+    private function legacySlotTimes(array $validated): array
+    {
+        $slots = [
+            'first_in' => $validated['first_in'] ?? null,
+            'first_out' => $validated['first_out'] ?? null,
+            'second_in' => $validated['second_in'] ?? null,
+            'second_out' => $validated['second_out'] ?? null,
+            'overtime_in' => $validated['overtime_in'] ?? null,
+            'overtime_out' => $validated['overtime_out'] ?? null,
+        ];
+
+        if (
+            $slots['second_in'] === null
+            && $slots['second_out'] === null
+            && $slots['overtime_in'] === null
+            && $slots['overtime_out'] === null
+            && $slots['first_out'] !== null
+        ) {
+            $slots['second_out'] = $slots['first_out'];
+            $slots['first_out'] = null;
+        }
+
+        return $slots;
     }
 
     private function shortTime(?string $time): ?string
@@ -1115,6 +1200,7 @@ class AttendanceController extends Controller
 
         $notes = (string) $record->comparison_notes;
         $fields = [];
+        $usesNewEmployeePolicy = str_contains($notes, 'Perhitungan aktual:');
         $firstInMinutes = $this->timeInMinutes($record->first_in);
         $expectedCheckInMinutes = $this->timeInMinutes($record->expected_check_in);
         $toleranceMinutes = $this->attendancePolicySettings->toleranceMinutes();
@@ -1130,16 +1216,23 @@ class AttendanceController extends Controller
             $fields[] = 'first_in';
         }
 
-        if (str_contains($notes, 'Keluar istirahat') && str_contains($notes, 'lebih awal')) {
-            $fields[] = 'first_out';
+        if (! $usesNewEmployeePolicy) {
+            if (str_contains($notes, 'Keluar istirahat') && str_contains($notes, 'lebih awal')) {
+                $fields[] = 'first_out';
+            }
         }
 
-        if (str_contains($notes, 'Terlambat masuk istirahat')) {
+        if (
+            str_contains($notes, 'Terlambat masuk istirahat')
+            || str_contains($notes, 'Terlambat second in')
+        ) {
             $fields[] = 'second_in';
         }
 
-        if (str_contains($notes, 'Checkout') && str_contains($notes, 'lebih awal')) {
-            $fields[] = 'second_out';
+        if (! $usesNewEmployeePolicy) {
+            if (str_contains($notes, 'Checkout') && str_contains($notes, 'lebih awal')) {
+                $fields[] = 'second_out';
+            }
         }
 
         return array_values(array_unique($fields));
@@ -1152,6 +1245,15 @@ class AttendanceController extends Controller
         }
 
         return ((int) $matches[1] * 60) + (int) $matches[2];
+    }
+
+    private function payrollMethodLabel(?PayrollMethod $method): string
+    {
+        return match ($method) {
+            PayrollMethod::Hourly => 'Per Jam',
+            PayrollMethod::Monthly => 'Per Bulan',
+            default => '-',
+        };
     }
 
     /**

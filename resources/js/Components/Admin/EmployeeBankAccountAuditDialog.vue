@@ -1,4 +1,6 @@
 <script setup>
+import EmptyState from "@/Components/Admin/EmptyState.vue";
+
 defineProps({
     visible: { type: Boolean, required: true },
     audit: { type: Object, required: true },

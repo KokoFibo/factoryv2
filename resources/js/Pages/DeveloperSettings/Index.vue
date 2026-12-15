@@ -44,6 +44,7 @@ const props = defineProps({
     counts: { type: Object, required: true },
     adminSalaryLimit: { type: Number, required: true },
     attendanceToleranceMinutes: { type: Number, required: true },
+    attendanceRequiredPunchCount: { type: Number, required: true },
     applicationSettings: { type: Object, required: true },
     leavePolicySettings: { type: Object, required: true },
     activeEmployeeCount: { type: Number, required: true },
@@ -68,6 +69,13 @@ const salaryLimitForm = useForm({
 const attendanceToleranceForm = useForm({
     attendance_tolerance_minutes: props.attendanceToleranceMinutes,
 });
+const requiredPunchCountForm = useForm({
+    attendance_required_punch_count: props.attendanceRequiredPunchCount,
+});
+const requiredPunchCountOptions = [
+    { label: "Wajib 4 punch", value: 4 },
+    { label: "Cukup 2 punch", value: 2 },
+];
 const applicationSettingsForm = useForm({
     company_name: props.applicationSettings.company_name,
     jp_salary_cap: props.applicationSettings.jp_salary_cap,
@@ -187,6 +195,13 @@ function saveSalaryLimit() {
 function saveAttendanceTolerance() {
     attendanceToleranceForm.put(
         route("admin.developer-settings.attendance-tolerance.update"),
+        { preserveScroll: true },
+    );
+}
+
+function saveRequiredPunchCount() {
+    requiredPunchCountForm.put(
+        route("admin.developer-settings.attendance-required-punch-count.update"),
         { preserveScroll: true },
     );
 }
@@ -418,6 +433,31 @@ function copyMasterData() {
                         <div class="lg:col-span-3 flex justify-end">
                             <Button type="submit" label="Simpan parameter" icon="pi pi-check" severity="danger" :loading="applicationSettingsForm.processing" />
                         </div>
+                    </form>
+                </template>
+            </Card>
+
+            <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+                <template #title>
+                    <div class="px-1">
+                        <h2 class="text-base font-bold text-slate-950 dark:text-white">Ketentuan punch karyawan reguler</h2>
+                        <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">
+                            Ketentuan ini berlaku untuk karyawan reguler, baik penggajian hourly maupun monthly. Security dan QC Aging tetap mengikuti aturan masing-masing. Jadwal khusus dapat menentukan sendiri kebutuhan 2 atau 4 punch.
+                        </p>
+                    </div>
+                </template>
+                <template #content>
+                    <form class="flex flex-col gap-3 sm:flex-row sm:items-end" @submit.prevent="saveRequiredPunchCount">
+                        <FormField label="Minimum punch karyawan reguler" :error="requiredPunchCountForm.errors.attendance_required_punch_count" class="flex-1" required>
+                            <Select
+                                v-model="requiredPunchCountForm.attendance_required_punch_count"
+                                :options="requiredPunchCountOptions"
+                                option-label="label"
+                                option-value="value"
+                                class="w-full"
+                            />
+                        </FormField>
+                        <Button type="submit" label="Simpan ketentuan punch" icon="pi pi-check" severity="danger" :loading="requiredPunchCountForm.processing" />
                     </form>
                 </template>
             </Card>

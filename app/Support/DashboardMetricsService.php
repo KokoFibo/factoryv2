@@ -9,8 +9,6 @@ use Carbon\CarbonImmutable;
 
 class DashboardMetricsService
 {
-    private const HalfDayHours = 8.0;
-
     /**
      * @return array{
      *     total: int,
@@ -64,8 +62,7 @@ class DashboardMetricsService
     public function turnoverByCompany(
         CarbonImmutable $start,
         CarbonImmutable $end,
-    ): array
-    {
+    ): array {
         $startDate = $start->toDateString();
         $endDate = $end->toDateString();
         $rows = Karyawan::query()
@@ -137,7 +134,6 @@ class DashboardMetricsService
      * @return array{
      *     record_count: int,
      *     employee_count: int,
-     *     threshold_hours: float,
      *     records: list<array<string, mixed>>
      * }
      */
@@ -154,10 +150,10 @@ class DashboardMetricsService
                 '(CASE WHEN holiday_worked_hours > 0 THEN holiday_worked_hours / 2 ELSE worked_hours END) '
                 .'+ COALESCE(late_penalty_hours, 0) > 0',
             )
+            ->where('standard_work_hours', '>', 0)
             ->whereRaw(
                 '(CASE WHEN holiday_worked_hours > 0 THEN holiday_worked_hours / 2 ELSE worked_hours END) '
-                .'+ COALESCE(late_penalty_hours, 0) < ?',
-                [self::HalfDayHours],
+                .'+ COALESCE(late_penalty_hours, 0) < (standard_work_hours / 2)',
             );
         $recordCount = (clone $query)->count();
         $employeeCount = (clone $query)->distinct()->count('karyawan_id');
@@ -183,6 +179,8 @@ class DashboardMetricsService
                     'attendance_date' => $record->attendance_date->toDateString(),
                     'status' => $record->status,
                     'worked_hours' => (float) $record->worked_hours,
+                    'standard_work_hours' => (float) $record->standard_work_hours,
+                    'half_day_threshold_hours' => round((float) $record->standard_work_hours / 2, 1),
                     'late_penalty_hours' => (int) ($record->late_penalty_hours ?? 0),
                     'base_hours_before_penalty' => round(
                         $baseHours + (int) ($record->late_penalty_hours ?? 0),
@@ -195,7 +193,6 @@ class DashboardMetricsService
         return [
             'record_count' => $recordCount,
             'employee_count' => $employeeCount,
-            'threshold_hours' => self::HalfDayHours,
             'records' => $records,
         ];
     }

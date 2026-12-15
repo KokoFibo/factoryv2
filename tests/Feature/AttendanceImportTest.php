@@ -155,7 +155,7 @@ test('admin imports attendance with employee matching and schedule comparison', 
     expect($records[$employees[1002]->id])
         ->status->toBe('late')
         ->late_minutes->toBe(4)
-        ->late_penalty_hours->toBe(1);
+        ->late_penalty_hours->toBeNull();
 
     expect($records[$employees[1004]->id])
         ->raw_punch_count->toBe(6)
@@ -386,9 +386,10 @@ test('attendance import maps two effective punches to first in and second out', 
         ->raw_punch_count->toBe(4)
         ->effective_punch_count->toBe(2)
         ->duplicate_punch_count->toBe(2)
-        ->has_missing_punch->toBeTrue()
-        ->requires_review->toBeTrue()
-        ->comparison_notes->toContain('Punch istirahat tidak ditemukan');
+        ->has_missing_punch->toBeFalse()
+        ->requires_review->toBeFalse()
+        ->worked_hours->toBe('7.1')
+        ->comparison_notes->toContain('Dua punch karyawan bulanan dihitung sebagai first in sampai second out');
 });
 
 test('attendance import maps the break pair inside the configured break window', function () {
@@ -646,7 +647,7 @@ test('attendance import keeps a midday break punch out of second out and applies
         ->first_out->toBe('12:04:00')
         ->second_in->toBeNull()
         ->second_out->toBeNull()
-        ->worked_hours->toBe('4.0')
+        ->worked_hours->toBe('4.1')
         ->late_minutes->toBe(0)
         ->late_penalty_hours->toBeNull()
         ->requires_review->toBeTrue()
@@ -753,17 +754,17 @@ test('attendance import marks an early break out as late for day and night shift
 
     expect($records[$dayEmployee->id])
         ->first_out->toBe('11:29:00')
-        ->status->toBe('late')
-        ->late_minutes->toBe(1)
-        ->late_penalty_hours->toBe(1)
+        ->status->toBe('present')
+        ->late_minutes->toBe(0)
+        ->late_penalty_hours->toBeNull()
         ->comparison_notes->toContain('Keluar istirahat 1 menit lebih awal.');
 
     expect($records[$nightEmployee->id])
         ->shift->toBe('night')
         ->first_out->toBe('23:29:00')
-        ->status->toBe('late')
-        ->late_minutes->toBe(1)
-        ->late_penalty_hours->toBe(1)
+        ->status->toBe('present')
+        ->late_minutes->toBe(0)
+        ->late_penalty_hours->toBeNull()
         ->comparison_notes->toContain('Keluar istirahat 1 menit lebih awal.');
 });
 
@@ -811,13 +812,13 @@ test('attendance import deducts regular work hours by full late hours', function
 
     expect($records[$fourMinuteEmployee->id])
         ->late_minutes->toBe(4)
-        ->late_penalty_hours->toBe(1)
+        ->late_penalty_hours->toBeNull()
         ->worked_hours->toBe('7.0')
         ->status->toBe('late');
 
     expect($records[$oneHourEmployee->id])
         ->late_minutes->toBe(64)
-        ->late_penalty_hours->toBe(2)
+        ->late_penalty_hours->toBeNull()
         ->worked_hours->toBe('6.0')
         ->status->toBe('late');
 });
@@ -856,7 +857,7 @@ test('attendance import uses the configured attendance tolerance', function () {
     expect($record)
         ->status->toBe('late')
         ->late_minutes->toBe(3)
-        ->late_penalty_hours->toBe(1)
+        ->late_penalty_hours->toBeNull()
         ->worked_hours->toBe('7.0');
 });
 
@@ -893,7 +894,7 @@ test('attendance import deducts holiday work hours by late penalty hours', funct
         ->is_holiday_pay->toBeTrue()
         ->worked_hours->toBe('0.0')
         ->holiday_worked_hours->toBe('14.0')
-        ->late_penalty_hours->toBe(1)
+        ->late_penalty_hours->toBeNull()
         ->status->toBe('late');
 });
 
@@ -929,8 +930,8 @@ test('attendance import applies second in return time and tolerance', function (
     expect($record)
         ->status->toBe('late')
         ->late_minutes->toBe(4)
-        ->late_penalty_hours->toBe(1)
-        ->worked_hours->toBe('7.0')
+        ->late_penalty_hours->toBeNull()
+        ->worked_hours->toBe('7.5')
         ->comparison_notes->toContain('Terlambat masuk istirahat 4 menit.');
 });
 
@@ -1342,6 +1343,58 @@ test('attendance import forbids users who cannot manage payroll', function () {
             'attendance_file' => UploadedFile::fake()->create('attendance.xlsx', 10),
         ])
         ->assertForbidden();
+});
+
+test('monthly import rejects a two-punch break pair and any three-punch sequence', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $production = Department::factory()->create(['name' => 'Production']);
+    $generalWorker = Jabatan::factory()->create(['name' => 'General Worker']);
+    $breakPairEmployee = Karyawan::factory()->create([
+        'nip' => 6041,
+        'nama' => 'Monthly Break Pair',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+    ]);
+    $threePunchEmployee = Karyawan::factory()->create([
+        'nip' => 6042,
+        'nama' => 'Monthly Three Punch',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+    ]);
+    $file = UploadedFile::fake()->createWithContent(
+        'monthly-partial-punches.xlsx',
+        attendanceImportWorkbook([
+            ['User ID', 'Name', 'Department', '19'],
+            [$breakPairEmployee->nip, 'Monthly Break Pair', 'Production', '11:30 AM'],
+            [null, null, null, '1:00 PM'],
+            [$threePunchEmployee->nip, 'Monthly Three Punch', 'Production', '8:00 AM'],
+            [null, null, null, '11:30 AM'],
+            [null, null, null, '1:00 PM'],
+        ], '2026-11-19'),
+    );
+
+    $this->actingAs($admin)
+        ->post(route('admin.attendance.import'), [
+            'attendance_file' => $file,
+        ])
+        ->assertRedirect();
+
+    $breakPair = AttendanceRecord::query()
+        ->where('karyawan_id', $breakPairEmployee->id)
+        ->firstOrFail();
+    $threePunch = AttendanceRecord::query()
+        ->where('karyawan_id', $threePunchEmployee->id)
+        ->firstOrFail();
+
+    expect($breakPair)
+        ->first_out->toBe('11:30:00')
+        ->second_in->toBe('13:00:00')
+        ->worked_hours->toBe('0.0')
+        ->requires_review->toBeTrue()
+        ->and($threePunch)
+        ->worked_hours->toBe('0.0')
+        ->requires_review->toBeTrue()
+        ->comparison_notes->toContain('Karyawan bulanan dengan tiga punch wajib review');
 });
 
 /**

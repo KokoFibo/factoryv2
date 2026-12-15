@@ -33,6 +33,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -446,6 +447,7 @@ class DeveloperSettingsController extends Controller
             ],
             'adminSalaryLimit' => $salaryVisibility->limit(),
             'attendanceToleranceMinutes' => $attendancePolicySettings->toleranceMinutes(),
+            'attendanceRequiredPunchCount' => $attendancePolicySettings->requiredPunchCount(),
             'counts' => [
                 'employees' => Karyawan::query()->count(),
                 'activeEmployees' => Karyawan::query()
@@ -492,6 +494,27 @@ class DeveloperSettingsController extends Controller
             'type' => 'success',
             'title' => 'Toleransi attendance diperbarui',
             'message' => 'Toleransi keterlambatan punch masuk berhasil diubah.',
+        ]);
+    }
+
+    public function updateAttendanceRequiredPunchCount(
+        Request $request,
+        AttendancePolicySettings $attendancePolicySettings,
+    ): RedirectResponse {
+        Gate::authorize('access-developer-settings');
+
+        $validated = $request->validate([
+            'attendance_required_punch_count' => ['required', 'integer', Rule::in([2, 4])],
+        ]);
+
+        $attendancePolicySettings->updateRequiredPunchCount(
+            $validated['attendance_required_punch_count'],
+        );
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'title' => 'Ketentuan punch attendance diperbarui',
+            'message' => 'Jumlah punch minimum karyawan reguler berhasil diubah.',
         ]);
     }
 

@@ -63,6 +63,9 @@ const visibleTableColumns = computed(() => props.extraColumns.filter(
 ));
 const aiSearchStorageKey = "attendance.ai-search-visible";
 const aiSearchVisible = ref(readAiSearchVisibility());
+const attendanceNumberFormatter = new Intl.NumberFormat("id-ID", {
+    maximumFractionDigits: 2,
+});
 let deletedPunchTimeout = null;
 const filters = reactive(normalizedFilterState(props.filters));
 const uploadProgress = computed(() => uploadForm.progress?.percentage ?? 0);
@@ -74,6 +77,7 @@ const activeFilterCount = computed(() => [
     filters.jabatanId,
     filters.status,
     filters.shift,
+    filters.payrollMethod,
     filters.lateOnly,
     filters.reviewOnly,
     filters.notAttendingOnly,
@@ -127,8 +131,11 @@ const form = useForm({
     attendance_date: new Date().toISOString().slice(0, 10),
     status: "present",
     first_in: "08:00",
-    first_out: "17:00",
-    overtime_hours: 0,
+    first_out: "",
+    second_in: "",
+    second_out: "17:00",
+    overtime_in: "",
+    overtime_out: "",
     notes: "",
 });
 
@@ -227,6 +234,12 @@ function filterId(value) {
     const id = Number(value);
 
     return Number.isFinite(id) ? id : null;
+}
+
+function formatAttendanceNumber(value) {
+    const number = Number(value ?? 0);
+
+    return attendanceNumberFormatter.format(Number.isFinite(number) ? number : 0);
 }
 
 function load() {
@@ -349,8 +362,11 @@ function openCreate() {
     form.attendance_date = filters.date;
     form.status = "present";
     form.first_in = "08:00";
-    form.first_out = "17:00";
-    form.overtime_hours = 0;
+    form.first_out = "";
+    form.second_in = "";
+    form.second_out = "17:00";
+    form.overtime_in = "";
+    form.overtime_out = "";
     dialogVisible.value = true;
 }
 
@@ -367,7 +383,10 @@ function openEdit(record) {
     form.status = record.status;
     form.first_in = record.first_in;
     form.first_out = record.first_out;
-    form.overtime_hours = record.overtime_hours;
+    form.second_in = record.second_in;
+    form.second_out = record.second_out;
+    form.overtime_in = record.overtime_in;
+    form.overtime_out = record.overtime_out;
     form.notes = record.notes || "";
     dialogVisible.value = true;
 }
@@ -578,7 +597,10 @@ function save() {
         status: data.status,
         first_in: data.first_in || null,
         first_out: data.first_out || null,
-        overtime_hours: data.overtime_hours,
+        second_in: data.second_in || null,
+        second_out: data.second_out || null,
+        overtime_in: data.overtime_in || null,
+        overtime_out: data.overtime_out || null,
         notes: data.notes,
     }));
 
@@ -988,6 +1010,7 @@ function clearFilters() {
     filters.jabatanId = null;
     filters.status = "";
     filters.shift = "";
+    filters.payrollMethod = "";
     filters.lateOnly = false;
     filters.reviewOnly = false;
     filters.notAttendingOnly = false;
@@ -1105,6 +1128,7 @@ function queryParams() {
         date: filters.date,
         status: filters.status,
         shift: filters.shift,
+        payroll_method: filters.payrollMethod,
         company_id: filters.companyId,
         directorate_id: filters.directorateId,
         department_id: filters.departmentId,
@@ -1267,12 +1291,12 @@ function extraColumnLabel(data, column) {
             </PageHeader>
 
             <div class="grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-6">
-                <StatCard label="Hadir" :value="stats.present.toLocaleString('id-ID')" description="Hadir dan remote" icon="pi pi-check-circle" tone="emerald" />
-                <StatCard label="Terlambat" :value="stats.late.toLocaleString('id-ID')" description="Perlu perhatian" icon="pi pi-clock" tone="amber" />
-                <StatCard label="Punch belum lengkap" :value="stats.incomplete.toLocaleString('id-ID')" description="Perlu koreksi absensi" icon="pi pi-exclamation-circle" tone="rose" />
-                <StatCard label="Cuti / Sakit / Izin" :value="stats.leave.toLocaleString('id-ID')" description="Ketidakhadiran terencana" icon="pi pi-calendar" tone="sky" />
-                <StatCard label="Tidak Hadir" :value="stats.notAttending.toLocaleString('id-ID')" description="Cuti, sakit, atau tanpa record" icon="pi pi-user-minus" tone="rose" />
-                <StatCard class="col-span-2 sm:col-span-1" label="Lembur" :value="`${stats.overtimeHours} jam`" description="Total periode terpilih" icon="pi pi-hourglass" tone="violet" />
+                <StatCard label="Hadir" :value="formatAttendanceNumber(stats.present)" description="Hadir dan remote" icon="pi pi-check-circle" tone="emerald" />
+                <StatCard label="Terlambat" :value="formatAttendanceNumber(stats.late)" description="Perlu perhatian" icon="pi pi-clock" tone="sky" />
+                <StatCard label="Punch belum lengkap" :value="formatAttendanceNumber(stats.incomplete)" description="Perlu koreksi absensi" icon="pi pi-exclamation-circle" tone="rose" />
+                <StatCard label="Cuti / Sakit / Izin" :value="formatAttendanceNumber(stats.leave)" description="Ketidakhadiran terencana" icon="pi pi-calendar" tone="sky" />
+                <StatCard label="Tidak Hadir" :value="formatAttendanceNumber(stats.notAttending)" description="Cuti, sakit, atau tanpa record" icon="pi pi-user-minus" tone="rose" />
+                <StatCard class="col-span-2 sm:col-span-1" label="Lembur" :value="`${formatAttendanceNumber(stats.overtimeHours)} jam`" description="Total periode terpilih" icon="pi pi-hourglass" tone="violet" />
             </div>
 
             <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
@@ -1340,7 +1364,7 @@ function extraColumnLabel(data, column) {
                     >
                         <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
                             <p class="mr-auto text-xs font-medium text-slate-500 dark:text-slate-400">
-                                Filter organisasi, shift, dan status.
+                                Filter organisasi, shift, status, dan metode penggajian.
                             </p>
                             <Button
                                 label="Reset filter"
@@ -1351,13 +1375,14 @@ function extraColumnLabel(data, column) {
                                 @click="clearFilters"
                             />
                         </div>
-                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                             <Select v-model="filters.companyId" :options="options.companies" option-label="label" option-value="value" placeholder="Semua company" filter show-clear class="h-11" @update:model-value="changeCompany" />
                             <Select v-model="filters.directorateId" :options="options.directorates" option-label="label" option-value="value" placeholder="Semua directorate" filter show-clear class="h-11" @update:model-value="changeDirectorate" />
                             <Select v-model="filters.departmentId" :options="options.departments" option-label="label" option-value="value" placeholder="Semua department" filter show-clear class="h-11" @update:model-value="changeDepartment" />
                             <Select v-model="filters.jabatanId" :options="options.jabatans" option-label="label" option-value="value" placeholder="Semua jabatan" filter show-clear class="h-11" @update:model-value="load" />
                             <Select v-model="filters.status" :options="options.statuses" option-label="label" option-value="value" placeholder="Semua status" show-clear class="h-11" :disabled="filters.notAttendingOnly" @update:model-value="load" />
                             <Select v-model="filters.shift" :options="options.shifts" option-label="label" option-value="value" placeholder="Semua shift" show-clear class="h-11" :disabled="filters.notAttendingOnly" @update:model-value="load" />
+                            <Select v-model="filters.payrollMethod" :options="options.payrollMethods" option-label="label" option-value="value" placeholder="Semua metode penggajian" show-clear class="h-11" @update:model-value="load" />
                         </div>
                         <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
                             <label class="flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200">
@@ -1515,7 +1540,7 @@ function extraColumnLabel(data, column) {
                             <template #body="{ data }">
                                 <div class="flex flex-wrap gap-1">
                                     <Tag :severity="statusSeverity(data.status)">{{ data.status_label }}</Tag>
-                                    <Tag v-if="isAiTrue(data.requires_review)" severity="danger">Perlu review</Tag>
+                                    <Tag v-if="isAiTrue(data.requires_review)" severity="danger">Review</Tag>
                                     <Tag v-if="data.review_resolved_at && !isAiTrue(data.requires_review)" severity="success">Done review</Tag>
                                 </div>
                             </template>
@@ -1692,12 +1717,13 @@ function extraColumnLabel(data, column) {
                                             v-if="record.status === 'present' && !record.requires_review"
                                             severity="success"
                                             icon="pi pi-check-circle"
+                                            class="!px-2 !py-1 !text-[11px] !leading-4"
                                         >
                                             Hadir
                                         </Tag>
                                         <span
                                             v-else-if="record.status === 'late'"
-                                            class="inline-flex items-center gap-1 rounded-md bg-yellow-100 px-2 py-1 text-[11px] font-semibold text-yellow-950 ring-1 ring-yellow-300 dark:bg-yellow-400/15 dark:text-yellow-100 dark:ring-yellow-400/30"
+                                            class="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-1 text-[11px] font-semibold leading-4 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-500/15 dark:text-blue-200 dark:ring-blue-400/30"
                                         >
                                             <i class="pi pi-clock text-[11px]" />
                                             Terlambat
@@ -1706,16 +1732,18 @@ function extraColumnLabel(data, column) {
                                             v-else-if="record.status !== 'present'"
                                             :severity="statusSeverity(record.status)"
                                             :icon="record.status === 'absent' ? 'pi pi-times-circle' : undefined"
+                                            class="!px-2 !py-1 !text-[11px] !leading-4"
                                         >
                                             {{ record.status_label }}
                                         </Tag>
-                                        <Tag v-if="record.requires_review" severity="danger" icon="pi pi-exclamation-triangle">
-                                            Perlu review
+                                        <Tag v-if="record.requires_review" severity="danger" icon="pi pi-exclamation-triangle" class="!px-2 !py-1 !text-[11px] !leading-4">
+                                            Review
                                         </Tag>
                                         <Tag
                                             v-if="record.review_resolved_at && !record.requires_review"
                                             severity="success"
                                             icon="pi pi-check"
+                                            class="!px-2 !py-1 !text-[11px] !leading-4"
                                         >
                                             Done review
                                         </Tag>
@@ -1753,7 +1781,7 @@ function extraColumnLabel(data, column) {
                                             <p
                                                 class="mt-0.5 font-mono text-xs font-semibold"
                                                 :class="(record.late_fields || []).includes(punch.field)
-                                                    ? 'rounded bg-orange-100 px-1 text-orange-800 dark:bg-orange-500/15 dark:text-orange-200'
+                                                    ? 'rounded bg-blue-50 px-1 text-blue-700 dark:bg-blue-500/15 dark:text-blue-200'
                                                     : 'text-slate-800 dark:text-slate-100'"
                                             >
                                                 {{ record[punch.field] || "—" }}
@@ -1796,6 +1824,13 @@ function extraColumnLabel(data, column) {
                                     <p v-if="record.review_resolved_at && !record.requires_review" class="text-[11px] leading-5 text-emerald-700 dark:text-emerald-300">
                                         Reviewed by {{ record.review_resolved_by || "-" }} · {{ formatDateTime(record.review_resolved_at) }}
                                     </p>
+
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">Metode penggajian</span>
+                                        <Tag :severity="record.payroll_method === 'hourly' ? 'info' : record.payroll_method === 'monthly' ? 'success' : 'secondary'">
+                                            {{ record.payroll_method_label || "-" }}
+                                        </Tag>
+                                    </div>
 
                                     <div>
                                         <Button
@@ -2001,8 +2036,8 @@ function extraColumnLabel(data, column) {
                                     <span
                                         v-if="data.requires_review"
                                         class="inline-flex h-7 w-7 items-center justify-center rounded-md bg-red-100 text-red-700 ring-1 ring-red-200 dark:bg-red-500/15 dark:text-red-300 dark:ring-red-500/30"
-                                        title="Perlu review"
-                                        aria-label="Perlu review"
+                                        title="Review"
+                                        aria-label="Review"
                                     >
                                         <i class="pi pi-exclamation-triangle text-[12px]" />
                                     </span>
@@ -2111,11 +2146,11 @@ function extraColumnLabel(data, column) {
                         <Column field="late_minutes" header="Selisih" sortable style="min-width: 170px">
                             <template #body="{ data }">
                                 <div class="space-y-1">
-                                    <Tag v-if="data.late_minutes" severity="warn" class="attendance-compact-tag">
+                                    <Tag v-if="data.late_minutes" severity="info" class="!px-2 !py-1 !text-[11px] !leading-4">
                                         Terlambat {{ data.late_minutes }}m
                                         <template v-if="data.late_penalty_hours"> · potong {{ data.late_penalty_hours }} jam</template>
                                     </Tag>
-                                    <Tag v-if="data.early_leave_minutes" severity="danger" class="attendance-compact-tag">
+                                    <Tag v-if="data.early_leave_minutes" severity="danger" class="!px-2 !py-1 !text-[11px] !leading-4">
                                         Pulang awal {{ data.early_leave_minutes }}m
                                     </Tag>
                                     <span v-if="!data.late_minutes && !data.early_leave_minutes" class="text-xs text-slate-400">Dalam jadwal</span>
@@ -2436,14 +2471,23 @@ function extraColumnLabel(data, column) {
                     >
                         <Select v-model="form.status" :options="options.statuses" option-label="label" option-value="value" class="w-full" />
                     </FormField>
-                    <FormField label="Jam Masuk" :error="form.errors.first_in">
+                    <FormField label="First In" :error="form.errors.first_in">
                         <InputText v-model="form.first_in" type="time" class="w-full" />
                     </FormField>
-                    <FormField label="Jam Keluar" :error="form.errors.first_out">
+                    <FormField label="First Out / keluar istirahat" :error="form.errors.first_out">
                         <InputText v-model="form.first_out" type="time" class="w-full" />
                     </FormField>
-                    <FormField label="Lembur (jam)" :error="form.errors.overtime_hours" required>
-                        <InputNumber v-model="form.overtime_hours" :min="0" :max="24" :min-fraction-digits="0" :max-fraction-digits="1" class="w-full" input-class="w-full" />
+                    <FormField label="Second In / kembali istirahat" :error="form.errors.second_in">
+                        <InputText v-model="form.second_in" type="time" class="w-full" />
+                    </FormField>
+                    <FormField label="Second Out / jam keluar" :error="form.errors.second_out">
+                        <InputText v-model="form.second_out" type="time" class="w-full" />
+                    </FormField>
+                    <FormField label="Overtime In" :error="form.errors.overtime_in">
+                        <InputText v-model="form.overtime_in" type="time" class="w-full" />
+                    </FormField>
+                    <FormField label="Overtime Out" :error="form.errors.overtime_out">
+                        <InputText v-model="form.overtime_out" type="time" class="w-full" />
                     </FormField>
                     <FormField label="Catatan" :error="form.errors.notes" class="sm:col-span-2">
                         <Textarea v-model="form.notes" rows="3" class="w-full" />

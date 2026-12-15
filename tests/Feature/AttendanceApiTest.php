@@ -47,6 +47,77 @@ test('payroll attendance api returns employee data using attendance token', func
         ->assertJsonPath('employee.nama', 'Attendance Employee');
 });
 
+test('attendance clock uses the schedule and official work segments', function () {
+    $company = Company::factory()->create(['code' => 'factory']);
+    $employee = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 9002,
+        'nama' => 'Scheduled Clock Employee',
+    ]);
+    $path = '/api/v1/presensi/11111111-1111-4111-8111-111111111111/attendance/clock';
+
+    foreach ([
+        ['2026-11-20 06:52:00', 'first_in'],
+        ['2026-11-20 11:30:00', 'first_out'],
+        ['2026-11-20 13:00:00', 'second_in'],
+        ['2026-11-20 15:30:00', 'second_out'],
+    ] as [$time, $slot]) {
+        $this->travelTo($time);
+        $token = attendanceApiToken(
+            '11111111-1111-4111-8111-111111111111',
+            'factory',
+            9002,
+            'attendance-secret',
+        );
+
+        $this->withToken($token)
+            ->postJson($path, ['slot' => $slot])
+            ->assertOk();
+    }
+
+    $record = $employee->attendanceRecords()->firstOrFail();
+
+    expect($record)
+        ->first_in->toBe('06:52:00')
+        ->worked_hours->toBe('6.0')
+        ->overtime_hours->toBe('0.0')
+        ->status->toBe('present')
+        ->requires_review->toBeFalse();
+});
+
+test('monthly attendance clock accepts first in directly followed by second out', function () {
+    $company = Company::factory()->create(['code' => 'factory']);
+    $employee = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 9003,
+        'nama' => 'Monthly Clock Employee',
+    ]);
+    $path = '/api/v1/presensi/11111111-1111-4111-8111-111111111111/attendance/clock';
+
+    foreach ([
+        ['2026-11-20 06:52:00', 'first_in'],
+        ['2026-11-20 15:30:00', 'second_out'],
+    ] as [$time, $slot]) {
+        $this->travelTo($time);
+        $token = attendanceApiToken(
+            '11111111-1111-4111-8111-111111111111',
+            'factory',
+            9003,
+            'attendance-secret',
+        );
+
+        $this->withToken($token)
+            ->postJson($path, ['slot' => $slot])
+            ->assertOk();
+    }
+
+    expect($employee->attendanceRecords()->firstOrFail())
+        ->first_in->toBe('06:52:00')
+        ->second_out->toBe('15:30:00')
+        ->worked_hours->toBe('6.0')
+        ->requires_review->toBeFalse();
+});
+
 test('payroll attendance api rejects an invalid source token', function () {
     $token = attendanceApiToken(
         '11111111-1111-4111-8111-111111111111',
