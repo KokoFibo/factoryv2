@@ -67,9 +67,6 @@ class KaryawanEmploymentService
                 'tunjangan_lembur_sabtu' => $employee->tunjangan_lembur_sabtu,
                 'tunjangan_lama_kerja' => $employee->tunjangan_lama_kerja,
                 'tunjangan_housing' => $employee->tunjangan_housing,
-                'iuran_air' => $employee->iuran_air,
-                'denda' => $employee->denda,
-                'iuran_locker' => $employee->iuran_locker,
                 'gaji_bpjs' => $employee->gaji_bpjs,
             ],
         ];

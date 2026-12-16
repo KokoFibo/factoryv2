@@ -55,7 +55,6 @@ class KaryawanFactory extends Factory
             'metode_penggajian' => PayrollMethod::Monthly->value,
             'gaji_pokok' => fake()->numberBetween(4_000_000, 25_000_000),
             'gaji_overtime' => fake()->numberBetween(100_000, 2_000_000),
-            'iuran_air' => fake()->numberBetween(0, 200_000),
             'tanggal_update' => now()->toDateString(),
             'pendidikan' => fake()->randomElement(['SMA/SMK', 'D3', 'S1', 'S2']),
             'jurusan' => fake()->word(),

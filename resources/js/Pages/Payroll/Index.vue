@@ -184,7 +184,7 @@ function statusSeverity(status) {
                     <Textarea v-model="form.notes" rows="3" class="w-full" />
                 </FormField>
                 <Message severity="info" :closable="false">
-                    Sistem akan menghitung gaji pokok, gaji tetap, overtime, tunjangan, bonus, BPJS, iuran, dan denda untuk seluruh karyawan aktif.
+                    Sistem akan menghitung gaji pokok, gaji tetap, overtime, tunjangan, bonus, BPJS, dan potongan untuk seluruh karyawan aktif.
                 </Message>
                 <div class="flex justify-end gap-2">
                     <Button type="button" label="Batal" severity="secondary" text @click="dialogVisible = false" />

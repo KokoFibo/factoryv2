@@ -103,6 +103,11 @@ class AppServiceProvider extends ServiceProvider
         );
 
         Gate::define(
+            'access-payroll',
+            fn (User $user): bool => (int) $user->role === 8,
+        );
+
+        Gate::define(
             'manage-users',
             fn (User $user): bool => in_array((int) $user->role, [7, 8], true),
         );

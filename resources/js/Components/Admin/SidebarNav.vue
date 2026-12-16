@@ -71,11 +71,12 @@ const navigation = computed(() => {
         );
     }
 
+    if (page.props.auth?.can?.accessPayroll) {
+        items.push({ label: "Payroll", routeName: "admin.payroll.index", icon: "pi pi-wallet" });
+    }
+
     if (page.props.auth?.can?.payrollReports) {
-        items.push(
-            { label: "Payroll", routeName: "admin.payroll.index", icon: "pi pi-wallet" },
-            { label: "Reports", routeName: "admin.reports.index", icon: "pi pi-chart-bar" },
-        );
+        items.push({ label: "Reports", routeName: "admin.reports.index", icon: "pi pi-chart-bar" });
     }
 
     if (page.props.auth?.can?.managePayroll) {

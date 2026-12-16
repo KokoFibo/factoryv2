@@ -71,18 +71,19 @@ test('payroll adjustment page renders for payroll managers', function () {
             ->has('adjustments')
             ->has('options.types', 2)
             ->has('options.schedules', 3)
-            ->has('variables', 12));
+            ->has('variables', 13));
 });
 
 test('payroll variable seeder provides default bonus and deduction names', function () {
     expect(PayrollVariable::query()->where('type', 'bonus')->orderBy('name')->pluck('name')->all())
         ->toContain('Bonus Lain', 'THR', 'Uang Makan', 'bonus')
-        ->and(PayrollVariable::query()->where('type', 'deduction')->count())->toBe(8)
-        ->and(PayrollVariable::query()->where('type', 'deduction')->where('name', 'Seragam')->exists())->toBeTrue();
+        ->and(PayrollVariable::query()->where('type', 'deduction')->count())->toBe(9)
+        ->and(PayrollVariable::query()->where('type', 'deduction')->whereIn('name', ['Iuran Air', 'Seragam'])->count())->toBe(2)
+        ->and(PayrollVariable::query()->whereIn('name', ['Iuran Locker', 'Denda'])->exists())->toBeFalse();
 });
 
 test('recurring adjustment is applied once in each payroll month', function () {
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $employee = Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'gaji_pokok' => 5_000_000,
@@ -100,7 +101,7 @@ test('recurring adjustment is applied once in each payroll month', function () {
 });
 
 test('one time adjustment is applied only once', function () {
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $employee = Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'gaji_pokok' => 4_000_000,
@@ -122,7 +123,7 @@ test('one time adjustment is applied only once', function () {
 });
 
 test('regenerating a draft replaces bonus and deduction snapshots without duplication', function () {
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $employee = Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'gaji_pokok' => 5_000_000,
@@ -181,7 +182,7 @@ test('regenerating a draft replaces bonus and deduction snapshots without duplic
 });
 
 test('annual THR is applied once per year and only in its payout period', function () {
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $employee = Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'gaji_pokok' => 5_000_000,
@@ -216,15 +217,14 @@ test('annual THR is applied once per year and only in its payout period', functi
         ->and($application->period_month)->toBe('2026-11');
 });
 
-test('multiple adjustments are summed without monthly employee bonus', function () {
-    $admin = User::factory()->create(['role' => 6]);
+test('multiple adjustments are summed for one employee', function () {
+    $admin = User::factory()->create(['role' => 8]);
     $employee = Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'gaji_pokok' => 5_000_000,
         'gaji_tetap' => 0,
         'gaji_overtime' => 0,
         'gaji_shift_malam_satpam' => 0,
-        'bonus' => 100_000,
         'tunjangan_jabatan' => 0,
         'tunjangan_bahasa' => 0,
         'tunjangan_skill' => 0,
@@ -232,9 +232,6 @@ test('multiple adjustments are summed without monthly employee bonus', function 
         'tunjangan_lama_kerja' => 0,
         'tunjangan_housing' => 0,
         'gaji_bpjs' => 0,
-        'iuran_air' => 0,
-        'iuran_locker' => 0,
-        'denda' => 0,
     ]);
     createAdjustment($admin, $employee, [
         'type' => 'bonus',
@@ -261,6 +258,47 @@ test('multiple adjustments are summed without monthly employee bonus', function 
         ->and($item->gross_salary)->toBe(5_025_000)
         ->and($item->net_salary)->toBe(4_840_000)
         ->and(PayrollAdjustmentApplication::query()->count())->toBe(3);
+});
+
+test('iuran air adjustment is recurring without end date and reduces payroll', function () {
+    $admin = User::factory()->create(['role' => 8]);
+    $employee = Karyawan::factory()->create([
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'gaji_pokok' => 5_000_000,
+        'gaji_tetap' => 0,
+        'gaji_overtime' => 0,
+        'gaji_shift_malam_satpam' => 0,
+        'tunjangan_jabatan' => 0,
+        'tunjangan_bahasa' => 0,
+        'tunjangan_skill' => 0,
+        'tunjangan_lembur_sabtu' => 0,
+        'tunjangan_lama_kerja' => 0,
+        'tunjangan_housing' => 0,
+        'gaji_bpjs' => 0,
+    ]);
+    $adjustment = createAdjustment($admin, $employee, [
+        'name' => 'Iuran Air',
+        'amount' => 10_000,
+        'schedule_type' => 'recurring',
+        'start_date' => '2026-11-01',
+        'end_date' => null,
+    ]);
+
+    createPayrollPeriod($admin, 'November 2026', '2026-11-01', '2026-11-30');
+    createPayrollPeriod($admin, 'Januari 2030', '2030-01-01', '2030-01-31');
+    $items = PayrollItem::query()
+        ->where('karyawan_id', $employee->id)
+        ->orderBy('payroll_period_id')
+        ->get();
+
+    expect($adjustment->schedule_type)->toBe('recurring')
+        ->and($adjustment->end_date)->toBeNull()
+        ->and($items)->toHaveCount(2)
+        ->and($items->pluck('other_deduction')->all())->toBe([10_000, 10_000])
+        ->and($items->pluck('net_salary')->all())->toBe([4_990_000, 4_990_000])
+        ->and($items->pluck('water_fee')->all())->toBe([0, 0])
+        ->and($items->pluck('locker_fee')->all())->toBe([0, 0])
+        ->and($items->pluck('penalty')->all())->toBe([0, 0]);
 });
 
 test('repeatable fields create multiple bonus and deduction variables for one employee', function () {
@@ -316,14 +354,13 @@ test('repeatable fields create multiple bonus and deduction variables for one em
 });
 
 test('changing adjustment recalculates drafts but leaves processed payroll unchanged', function () {
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $employee = Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'gaji_pokok' => 5_000_000,
         'gaji_tetap' => 0,
         'gaji_overtime' => 0,
         'gaji_shift_malam_satpam' => 0,
-        'bonus' => 0,
         'tunjangan_jabatan' => 0,
         'tunjangan_bahasa' => 0,
         'tunjangan_skill' => 0,
@@ -331,9 +368,6 @@ test('changing adjustment recalculates drafts but leaves processed payroll uncha
         'tunjangan_lama_kerja' => 0,
         'tunjangan_housing' => 0,
         'gaji_bpjs' => 0,
-        'iuran_air' => 0,
-        'iuran_locker' => 0,
-        'denda' => 0,
     ]);
     $adjustment = createAdjustment($admin, $employee);
     $period = createPayrollPeriod($admin, 'November 2026', '2026-11-01', '2026-11-30');
@@ -377,7 +411,7 @@ test('changing adjustment recalculates drafts but leaves processed payroll uncha
 });
 
 test('adjustment can be deleted while draft and is preserved after payroll is processed', function () {
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $employee = Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'gaji_pokok' => 5_000_000,
@@ -457,7 +491,7 @@ test('payroll variable used by a transaction cannot be deleted', function () {
 });
 
 test('renaming a used payroll variable updates adjustment snapshots and draft payroll', function () {
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $employee = Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'gaji_pokok' => 5_000_000,

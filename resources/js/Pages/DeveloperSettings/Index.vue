@@ -300,7 +300,7 @@ function copyEmployees() {
     }
 
     confirm.require({
-        message: `Semua karyawan di database target akan dihapus permanen terlebih dahulu. Attendance dan payroll item yang terhubung juga akan terhapus karena cascade. Setelah itu seluruh karyawan dari ${sourceDatabaseLabel.value} disalin ulang.`,
+        message: `Semua karyawan di database target akan dihapus permanen terlebih dahulu. Attendance dan payroll item yang terhubung juga akan terhapus karena cascade. Setelah itu seluruh karyawan dari ${sourceDatabaseLabel.value} disalin ulang. Hanya nilai iuran air dari source yang otomatis dipindahkan ke Bonus & Potongan sebagai potongan recurring tanpa batas waktu.`,
         header: "Ganti seluruh data karyawan?",
         icon: "pi pi-database",
         rejectLabel: "Batal",

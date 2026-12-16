@@ -404,22 +404,18 @@ class PayrollService
             $taxableIncome,
         );
 
-        $waterFee = (int) ($karyawan->iuran_air ?? 0);
-        $lockerFee = (int) ($karyawan->iuran_locker ?? 0);
-        $penalty = (int) ($karyawan->denda ?? 0);
         $otherDeduction = $scheduledDeduction;
         $missingPunchPenalty = $missingPunchCount > 3
             ? (int) round(($missingPunchCount - 3) * $hourlySalaryRate)
             : 0;
         $bpjsDeduction = $bpjsEmployee;
-        $totalDeductions = $bpjsDeduction + $dependentHealth + $waterFee
-            + $lockerFee + $penalty + $otherDeduction + $missingPunchPenalty
+        $totalDeductions = $bpjsDeduction + $dependentHealth
+            + $otherDeduction + $missingPunchPenalty
             + $pph21;
         $netSalary = max(0, $grossSalary - $totalDeductions);
         $prfSalary = $nightShiftSalary + $overtimeSalary + $holidayOvertimeSalary
             + $holidayWorkSalary + $bonus + $thrSalary + $bpjsAdjustment;
-        $prfOtherDeduction = $otherDeduction + $waterFee + $lockerFee
-            + $penalty + $missingPunchPenalty + $dependentHealth;
+        $prfOtherDeduction = $otherDeduction + $missingPunchPenalty + $dependentHealth;
         $prf = max(0, $prfSalary - $prfOtherDeduction - $bpjsEmployee - $pph21);
         $coreCash = max(0, $regularWorkSalary - $bpjsAdjustment);
         $totalCompanyCost = $netSalary + $employerCostTotal;
@@ -487,9 +483,6 @@ class PayrollService
             'pph21' => $pph21,
             'tax_status' => $taxStatus,
             'bpjs_deduction' => $bpjsDeduction,
-            'water_fee' => $waterFee,
-            'locker_fee' => $lockerFee,
-            'penalty' => $penalty,
             'other_deduction' => $otherDeduction,
             'missing_punch_penalty' => $missingPunchPenalty,
             'total_deductions' => $totalDeductions,

@@ -60,9 +60,6 @@ const defaults = {
     tunjangan_lembur_sabtu: null,
     tunjangan_lama_kerja: null,
     tunjangan_housing: null,
-    iuran_air: 0,
-    denda: null,
-    iuran_locker: null,
     gaji_bpjs: null,
     potongan_jht: false,
     potongan_jp: false,
@@ -467,7 +464,7 @@ function canEditPayrollField(field) {
                     <template #title>
                         <div class="px-1">
                             <h2 class="text-base font-bold text-slate-950 dark:text-white">Data Payroll</h2>
-                            <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">Gaji, tunjangan, iuran, dan potongan karyawan.</p>
+                            <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">Gaji, tunjangan, dan BPJS karyawan.</p>
                         </div>
                     </template>
                     <template #content>
@@ -575,15 +572,6 @@ function canEditPayrollField(field) {
                             <div>
                                 <h3 class="mb-4 text-sm font-bold text-slate-800 dark:text-slate-100">Potongan & BPJS</h3>
                                 <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                                    <FormField label="Iuran Air" :error="form.errors.iuran_air" required>
-                                        <InputNumber v-model="form.iuran_air" mode="currency" currency="IDR" locale="id-ID" :min="0" class="w-full" input-class="w-full" />
-                                    </FormField>
-                                    <FormField label="Denda" :error="form.errors.denda">
-                                        <InputNumber v-model="form.denda" mode="currency" currency="IDR" locale="id-ID" :min="0" class="w-full" input-class="w-full" />
-                                    </FormField>
-                                    <FormField label="Iuran Locker" :error="form.errors.iuran_locker">
-                                        <InputNumber v-model="form.iuran_locker" mode="currency" currency="IDR" locale="id-ID" :min="0" class="w-full" input-class="w-full" />
-                                    </FormField>
                                     <FormField label="Gaji BPJS" :error="form.errors.gaji_bpjs">
                                         <InputNumber v-model="form.gaji_bpjs" mode="currency" currency="IDR" locale="id-ID" :min="0" class="w-full" input-class="w-full" />
                                     </FormField>

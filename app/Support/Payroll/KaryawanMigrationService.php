@@ -15,7 +15,22 @@ class KaryawanMigrationService
 {
     public const SourceTable = 'karyawans';
 
+    private const LegacyAdjustmentSourceType = 'legacy_employee_copy';
+
     private const TargetTable = 'karyawans';
+
+    /**
+     * @var array<string, array{type: string, name: string, schedule_type: string, target_field: string, note: string}>
+     */
+    private const LegacyPayrollAdjustmentFields = [
+        'iuran_air' => [
+            'type' => 'deduction',
+            'name' => 'Iuran Air',
+            'schedule_type' => 'recurring',
+            'target_field' => 'payroll_adjustments (Iuran Air)',
+            'note' => 'Nilai iuran air dipindahkan ke Bonus & Potongan sebagai potongan recurring tanpa batas waktu.',
+        ],
+    ];
 
     /**
      * @var list<string>
@@ -145,6 +160,21 @@ class KaryawanMigrationService
             'status' => 'renamed',
             'note' => 'Field hubungan kedua lama dipetakan ke hubungan_2.',
         ],
+        'iuran_locker' => [
+            'target' => null,
+            'status' => 'skipped',
+            'note' => 'Field dihapus dan tidak dipindahkan ke Bonus & Potongan.',
+        ],
+        'denda' => [
+            'target' => null,
+            'status' => 'skipped',
+            'note' => 'Field dihapus dan tidak dipindahkan ke Bonus & Potongan.',
+        ],
+        'bonus' => [
+            'target' => null,
+            'status' => 'skipped',
+            'note' => 'Field bonus karyawan dihapus dan tidak dipindahkan; bonus Penyesuaian Gaji tetap terpisah.',
+        ],
     ];
 
     /**
@@ -192,16 +222,12 @@ class KaryawanMigrationService
         'gaji_tetap',
         'gaji_overtime',
         'gaji_shift_malam_satpam',
-        'bonus',
         'tunjangan_jabatan',
         'tunjangan_bahasa',
         'tunjangan_skill',
         'tunjangan_lembur_sabtu',
         'tunjangan_lama_kerja',
         'tunjangan_housing',
-        'iuran_air',
-        'denda',
-        'iuran_locker',
         'gaji_bpjs',
         'no_npwp',
         'ptkp',
@@ -270,6 +296,8 @@ class KaryawanMigrationService
                 ->all();
             $deletedRows = DB::table(self::TargetTable)->delete();
             $referenceData = $this->synchronizeReferenceData();
+            $legacyAdjustmentVariableIds = $this->ensureLegacyPayrollAdjustmentVariables();
+            $legacyAdjustmentDate = now()->toDateString();
             $applicationEmails = User::query()
                 ->whereNotNull('email')
                 ->pluck('email')
@@ -286,6 +314,7 @@ class KaryawanMigrationService
                 'emails_cleared' => 0,
                 'accounts_cleared' => 0,
                 'directorates_cleared' => 0,
+                'iuran_air_adjustments_created' => 0,
             ];
             $processedRows = 0;
 
@@ -306,10 +335,13 @@ class KaryawanMigrationService
                     $existingByNip,
                     $applicationEmails,
                     $referenceData,
+                    $legacyAdjustmentVariableIds,
+                    $legacyAdjustmentDate,
                     $totalRows,
                     $onProgress,
                 ): void {
                     $payload = [];
+                    $legacyAdjustmentSources = [];
 
                     foreach ($sourceKaryawans as $sourceKaryawan) {
                         $source = (array) $sourceKaryawan;
@@ -360,12 +392,42 @@ class KaryawanMigrationService
 
                         $statistics['inserted']++;
                         $payload[] = $this->prepareSensitiveFields($row);
+                        $legacyAdjustmentSources[$nip] = $source;
                     }
 
                     $processedRows += count($sourceKaryawans);
 
                     if ($payload !== []) {
                         DB::table(self::TargetTable)->insert($payload);
+                    }
+
+                    if ($legacyAdjustmentSources !== []) {
+                        $targetIdsByNip = DB::table(self::TargetTable)
+                            ->whereIn('nip', array_keys($legacyAdjustmentSources))
+                            ->pluck('id', 'nip');
+                        $adjustmentPayload = [];
+
+                        foreach ($legacyAdjustmentSources as $nip => $source) {
+                            $targetId = (int) ($targetIdsByNip[$nip] ?? 0);
+
+                            if ($targetId === 0) {
+                                continue;
+                            }
+
+                            foreach ($this->legacyAdjustmentRows(
+                                $source,
+                                $targetId,
+                                $legacyAdjustmentVariableIds,
+                                $legacyAdjustmentDate,
+                            ) as $adjustmentRow) {
+                                $adjustmentPayload[] = $adjustmentRow;
+                            }
+                        }
+
+                        if ($adjustmentPayload !== []) {
+                            DB::table('payroll_adjustments')->insert($adjustmentPayload);
+                            $statistics['iuran_air_adjustments_created'] += count($adjustmentPayload);
+                        }
                     }
 
                     $onProgress?->__invoke(
@@ -478,8 +540,25 @@ class KaryawanMigrationService
 
         foreach ($sourceColumns as $sourceColumn) {
             $sourceName = (string) $sourceColumn['column_name'];
+            $legacyAdjustment = self::LegacyPayrollAdjustmentFields[$sourceName] ?? null;
+
+            if ($legacyAdjustment !== null) {
+                $mappings[] = [
+                    'source_field' => $sourceName,
+                    'target_field' => $legacyAdjustment['target_field'],
+                    'source_type' => $sourceColumn['column_type'],
+                    'target_type' => 'payroll_adjustment',
+                    'status' => 'transformed',
+                    'note' => $legacyAdjustment['note'],
+                ];
+
+                continue;
+            }
+
             $override = self::FieldOverrides[$sourceName] ?? null;
-            $targetName = $override['target'] ?? ($targets->has($sourceName) ? $sourceName : null);
+            $targetName = $override !== null
+                ? $override['target']
+                : ($targets->has($sourceName) ? $sourceName : null);
             $status = $override['status'] ?? ($targetName === null ? 'skipped' : 'direct');
             $note = $override['note'] ?? ($targetName === null
                 ? 'Tidak memiliki kolom padanan pada tabel target.'
@@ -564,16 +643,12 @@ class KaryawanMigrationService
             'gaji_tetap',
             'gaji_overtime',
             'gaji_shift_malam_satpam',
-            'bonus',
             'tunjangan_jabatan',
             'tunjangan_bahasa',
             'tunjangan_skill',
             'tunjangan_lembur_sabtu',
             'tunjangan_lama_kerja',
             'tunjangan_housing',
-            'iuran_air',
-            'denda',
-            'iuran_locker',
             'gaji_bpjs',
             'tanggungan',
         ] as $field) {
@@ -581,6 +656,60 @@ class KaryawanMigrationService
         }
 
         return $row;
+    }
+
+    /**
+     * @param  array<string, mixed>  $sourceRow
+     * @param  array<string, int>  $variableIds
+     * @return list<array<string, mixed>>
+     */
+    public function legacyAdjustmentRows(
+        array $sourceRow,
+        int $targetKaryawanId,
+        array $variableIds,
+        ?string $effectiveDate = null,
+    ): array {
+        $status = $this->stringOrNull($sourceRow['status_karyawan'] ?? null)
+            ?? KaryawanStatus::Pkwt->value;
+
+        if (! in_array($status, KaryawanStatus::valuesForFilter('active'), true)) {
+            return [];
+        }
+
+        $effectiveDate ??= now()->toDateString();
+        $timestamp = now()->toDateTimeString();
+        $rows = [];
+
+        foreach (self::LegacyPayrollAdjustmentFields as $sourceField => $definition) {
+            $amount = $this->integerOrNull($sourceRow[$sourceField] ?? null);
+
+            if ($amount === null || $amount <= 0 || ! isset($variableIds[$sourceField])) {
+                continue;
+            }
+
+            $rows[] = [
+                'karyawan_id' => $targetKaryawanId,
+                'payroll_variable_id' => (int) $variableIds[$sourceField],
+                'type' => $definition['type'],
+                'name' => $definition['name'],
+                'amount' => $amount,
+                'schedule_type' => $definition['schedule_type'],
+                'start_date' => $effectiveDate,
+                'end_date' => null,
+                'is_active' => true,
+                'notes' => 'Dipindahkan otomatis dari field '.$sourceField.' karyawan source.',
+                'payout_period' => null,
+                'source_type' => self::LegacyAdjustmentSourceType,
+                'source_id' => $targetKaryawanId,
+                'source_field' => $sourceField,
+                'created_by' => null,
+                'updated_by' => null,
+                'created_at' => $timestamp,
+                'updated_at' => $timestamp,
+            ];
+        }
+
+        return $rows;
     }
 
     /**
@@ -1137,6 +1266,31 @@ class KaryawanMigrationService
         }
 
         return $row;
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function ensureLegacyPayrollAdjustmentVariables(): array
+    {
+        $timestamp = now()->toDateTimeString();
+        $ids = [];
+
+        foreach (self::LegacyPayrollAdjustmentFields as $sourceField => $definition) {
+            DB::table('payroll_variables')->insertOrIgnore([
+                'type' => $definition['type'],
+                'name' => $definition['name'],
+                'created_at' => $timestamp,
+                'updated_at' => $timestamp,
+            ]);
+
+            $ids[$sourceField] = (int) DB::table('payroll_variables')
+                ->where('type', $definition['type'])
+                ->where('name', $definition['name'])
+                ->value('id');
+        }
+
+        return $ids;
     }
 
     private function integerOrNull(mixed $value): ?int

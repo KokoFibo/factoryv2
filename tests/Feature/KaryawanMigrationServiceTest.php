@@ -18,6 +18,120 @@ test('legacy employee id is mapped to nip during copy preview', function () {
         ]);
 });
 
+test('iuran air is mapped to a recurring payroll adjustment during copy preview', function () {
+    $service = new KaryawanMigrationService;
+
+    $mappings = collect($service->buildFieldMappings(
+        [['column_name' => 'iuran_air', 'column_type' => 'bigint unsigned']],
+        [['column_name' => 'nip', 'column_type' => 'bigint unsigned']],
+    ));
+    $mapping = $mappings->firstWhere('source_field', 'iuran_air');
+
+    expect($mapping)
+        ->toMatchArray([
+            'target_field' => 'payroll_adjustments (Iuran Air)',
+            'target_type' => 'payroll_adjustment',
+            'status' => 'transformed',
+        ])
+        ->and($mapping['note'])->toContain('potongan recurring tanpa batas waktu');
+});
+
+test('other legacy employee payroll fields are skipped during copy preview', function (
+    string $sourceField,
+    string $expectedNote,
+) {
+    $service = new KaryawanMigrationService;
+
+    $mappings = collect($service->buildFieldMappings(
+        [['column_name' => $sourceField, 'column_type' => 'bigint unsigned']],
+        [['column_name' => 'nip', 'column_type' => 'bigint unsigned']],
+    ));
+    $mapping = $mappings->firstWhere('source_field', $sourceField);
+
+    expect($mapping)
+        ->toMatchArray([
+            'target_field' => null,
+            'status' => 'skipped',
+        ])
+        ->and($mapping['note'])->toContain($expectedNote);
+})->with([
+    'iuran locker' => ['iuran_locker', 'tidak dipindahkan'],
+    'denda' => ['denda', 'tidak dipindahkan'],
+    'bonus karyawan' => ['bonus', 'bonus Penyesuaian Gaji tetap terpisah'],
+]);
+
+test('legacy employee payroll fields are not copied into the employees table', function () {
+    $service = new KaryawanMigrationService;
+
+    $row = $service->mapSourceRow([
+        'id_karyawan' => '42',
+        'nama' => 'Budi Santoso',
+        'status_karyawan' => 'PKWT',
+        'iuran_air' => 10_000,
+        'iuran_locker' => 5_000,
+        'denda' => 20_000,
+        'bonus' => 100_000,
+    ], []);
+
+    expect($row)
+        ->not->toHaveKeys(['iuran_air', 'iuran_locker', 'denda', 'bonus']);
+});
+
+test('only iuran air becomes a recurring payroll adjustment row during copy', function () {
+    $service = new KaryawanMigrationService;
+
+    $rows = collect($service->legacyAdjustmentRows(
+        [
+            'status_karyawan' => 'PKWT',
+            'iuran_air' => '10000',
+            'iuran_locker' => '5000',
+            'denda' => '20000',
+            'bonus' => '300000',
+        ],
+        77,
+        ['iuran_air' => 1],
+        '2026-12-16',
+    ))->keyBy('source_field');
+
+    expect($rows)->toHaveCount(1)
+        ->and($rows['iuran_air'])->toMatchArray([
+            'karyawan_id' => 77,
+            'payroll_variable_id' => 1,
+            'type' => 'deduction',
+            'name' => 'Iuran Air',
+            'amount' => 10_000,
+            'schedule_type' => 'recurring',
+            'start_date' => '2026-12-16',
+            'end_date' => null,
+            'is_active' => true,
+            'source_type' => 'legacy_employee_copy',
+            'source_id' => 77,
+            'source_field' => 'iuran_air',
+        ]);
+});
+
+test('copy iuran air migration skips inactive employees and zero values', function () {
+    $service = new KaryawanMigrationService;
+    $variableIds = ['iuran_air' => 1];
+
+    expect($service->legacyAdjustmentRows([
+        'status_karyawan' => 'Resigned',
+        'iuran_air' => 10_000,
+    ], 77, $variableIds, '2026-12-16'))->toBe([])
+        ->and($service->legacyAdjustmentRows(
+            [
+                'status_karyawan' => 'PKWT',
+                'iuran_air' => 0,
+                'iuran_locker' => null,
+                'denda' => '',
+                'bonus' => '0',
+            ],
+            77,
+            $variableIds,
+            '2026-12-16',
+        ))->toBe([]);
+});
+
 test('legacy employee fields are mapped to renamed employee columns', function (
     string $legacyField,
     string $targetField,

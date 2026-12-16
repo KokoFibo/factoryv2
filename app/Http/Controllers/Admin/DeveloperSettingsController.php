@@ -866,6 +866,9 @@ class DeveloperSettingsController extends Controller
                     'source_database' => config('database.source_database'),
                 ],
             );
+            $iuranAirAdjustmentsCreated = (int) (
+                $result['statistics']['iuran_air_adjustments_created'] ?? 0
+            );
 
             return redirect()
                 ->route('admin.developer-settings.index', ['resource' => 'companies'])
@@ -876,7 +879,9 @@ class DeveloperSettingsController extends Controller
                     'message' => $result['statistics']['deleted_rows']
                         .' data lama dihapus dan '
                         .$result['statistics']['inserted']
-                        .' data karyawan source berhasil disalin.',
+                        .' data karyawan source berhasil disalin. '
+                        .$iuranAirAdjustmentsCreated
+                        .' potongan Iuran Air recurring dipindahkan ke Bonus & Potongan.',
                 ]);
         } catch (Throwable $exception) {
             report($exception);

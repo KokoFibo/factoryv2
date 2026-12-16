@@ -181,7 +181,6 @@ class SalaryAdjustTemplateExporter
                 'job_grade_id',
                 'gaji_pokok',
                 'gaji_overtime',
-                'bonus',
             ])
             ->with([
                 'directorate:id,name',

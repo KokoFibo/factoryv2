@@ -17,6 +17,7 @@ class PayrollVariableSeeder extends Seeder
                 'bonus',
             ],
             'deduction' => [
+                'Iuran Air',
                 'Baju ESD',
                 'Gelas',
                 'Sandal',
