@@ -78,7 +78,7 @@ test('attendance extra columns are configured and server sortable', function () 
 });
 
 test('payroll extra columns are configured and server sortable', function () {
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $this->seed(SettingsSeeder::class);
     enableExtraColumn('payroll', 'total_company_cost');
     $period = PayrollPeriod::factory()->create();

@@ -18,13 +18,13 @@ test('changing employee salary fields creates an immutable audit log', function 
         'nip' => 3001,
         'nama' => 'Audited Employee',
         'gaji_pokok' => 5_000_000,
-        'bonus' => 0,
+        'gaji_tetap' => 0,
     ]);
 
     $this->actingAs($admin);
     $employee->update([
         'gaji_pokok' => 6_500_000,
-        'bonus' => 750_000,
+        'gaji_tetap' => 750_000,
     ]);
 
     $auditLog = PayrollAuditLog::query()->firstOrFail();
@@ -42,9 +42,9 @@ test('changing employee salary fields creates an immutable audit log', function 
         'old' => 5_000_000,
         'new' => 6_500_000,
     ]);
-    expect($changes['bonus'])->toMatchArray([
-        'field' => 'bonus',
-        'label' => 'Bonus',
+    expect($changes['gaji_tetap'])->toMatchArray([
+        'field' => 'gaji_tetap',
+        'label' => 'Gaji tetap',
         'old' => 0,
         'new' => 750_000,
     ]);

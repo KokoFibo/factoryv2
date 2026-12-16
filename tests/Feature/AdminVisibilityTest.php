@@ -26,8 +26,6 @@ test('admin sees payroll details but primary and fixed salary above the limit ar
         'gaji_pokok' => 7_000_000,
         'gaji_bpjs' => 300_000,
         'gaji_overtime' => 500_000,
-        'iuran_air' => 50_000,
-        'iuran_locker' => 25_000,
     ]);
 
     $this->actingAs($admin)
@@ -40,8 +38,8 @@ test('admin sees payroll details but primary and fixed salary above the limit ar
             ->where('karyawans.data.0.gaji_pokok', null)
             ->where('karyawans.data.0.gaji_bpjs', 300_000)
             ->where('karyawans.data.0.gaji_overtime', 500_000)
-            ->where('karyawans.data.0.iuran_air', 50_000)
-            ->where('karyawans.data.0.iuran_locker', 25_000)
+            ->missing('karyawans.data.0.iuran_air')
+            ->missing('karyawans.data.0.iuran_locker')
             ->where('karyawans.data.1.nama', 'Visible Salary Employee')
             ->where('karyawans.data.1.salary_restricted', false)
             ->where('karyawans.data.1.gaji_pokok', 4_500_000));

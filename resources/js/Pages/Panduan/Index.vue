@@ -54,7 +54,7 @@ const allRoleAccess = [
         level: 5,
         role: "Admin",
         summary: "Untuk pekerjaan operasional harian.",
-        menus: ["Dashboard", "Panduan", "Employees", "Attendance", "Payroll", "Settings"],
+        menus: ["Dashboard", "Panduan", "Employees", "Attendance", "Settings"],
         tone: "border-red-200 bg-red-50/70 text-red-800 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200",
     },
     {
@@ -75,7 +75,7 @@ const allRoleAccess = [
         level: 8,
         role: "Developer",
         summary: "Akses tertinggi untuk pemeliharaan teknis.",
-        menus: ["Semua menu Super Admin", "Developer Settings"],
+        menus: ["Semua menu Super Admin", "Payroll", "Developer Settings"],
         tone: "border-violet-200 bg-violet-50/70 text-violet-800 dark:border-violet-500/20 dark:bg-violet-500/10 dark:text-violet-200",
     },
 ];
@@ -179,10 +179,10 @@ const allModuleGuides = [
         note: "File import maksimal 5 MB. NIP pada Excel harus sama dengan data karyawan. First in, first out, second in, dan second out wajib untuk Produksi/Umum dan QC Aging; Security hanya wajib memiliki punch masuk dan punch keluar. Drag hanya berlaku dalam baris yang sama. Tombol Hapus Harian menghapus seluruh data pada tanggal terpilih, jadi periksa tanggal sebelum menggunakannya.",
     },
     {
-        minimumRole: 5,
+        minimumRole: 8,
         id: "payroll",
         title: "Payroll",
-        audience: "Admin ke atas",
+        audience: "Developer",
         icon: "pi pi-wallet",
         tone: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
         description: "Membuat periode penggajian, menghitung gaji, dan mencatat pembayaran.",

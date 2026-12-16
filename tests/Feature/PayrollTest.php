@@ -14,7 +14,7 @@ use Database\Seeders\TaxTerRateSeeder;
 use Inertia\Testing\AssertableInertia as Assert;
 
 test('payroll period calculates employee gross deductions and net salary', function () {
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $employee = Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'gaji_pokok' => 5_000_000,
@@ -24,13 +24,9 @@ test('payroll period calculates employee gross deductions and net salary', funct
         'tunjangan_jabatan' => 300_000,
         'tunjangan_housing' => 400_000,
         'tunjangan_skill' => 100_000,
-        'bonus' => 250_000,
         'thr_amount' => 300_000,
         'thr_period' => '2026-11',
         'gaji_bpjs' => 250_000,
-        'iuran_air' => 50_000,
-        'iuran_locker' => 25_000,
-        'denda' => 10_000,
     ]);
     createPayrollMonthAttendance($employee, '2026-11-02', 2);
 
@@ -49,17 +45,17 @@ test('payroll period calculates employee gross deductions and net salary', funct
 
     expect($period->total_gross)->toBe(7_850_000)
         ->and($period->period_month)->toBe('2026-11')
-        ->and($period->total_deductions)->toBe(85_000)
-        ->and($period->total_net)->toBe(7_765_000)
+        ->and($period->total_deductions)->toBe(0)
+        ->and($period->total_net)->toBe(7_850_000)
         ->and($item->bonus)->toBe(0)
         ->and($item->thr_salary)->toBe(300_000)
         ->and($item->gross_salary)->toBe(7_850_000)
-        ->and($item->net_salary)->toBe(7_765_000);
+        ->and($item->net_salary)->toBe(7_850_000);
 });
 
 test('PPh 21 is calculated only for non OS employees', function () {
     $this->seed(TaxTerRateSeeder::class);
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $nonOs = Karyawan::factory()->create([
         'nip' => 900001,
         'status_karyawan' => KaryawanStatus::Pkwt->value,
@@ -100,7 +96,7 @@ test('PPh 21 is calculated only for non OS employees', function () {
 
 test('JP cap and JKK rate settings change payroll BPJS amounts', function () {
     $this->seed(SettingsSeeder::class);
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     Setting::putMany('payroll', [
         'jp_salary_cap' => 10_000_000,
         'jkk_company_rate' => 1.5,
@@ -130,7 +126,7 @@ test('JP cap and JKK rate settings change payroll BPJS amounts', function () {
 });
 
 test('only leave status is paid while sick and permission reduce payable days', function () {
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $employee = Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'tanggal_bergabung' => '2026-01-01',
@@ -168,7 +164,7 @@ test('only leave status is paid while sick and permission reduce payable days', 
 });
 
 test('THR only enters payroll in its configured period', function () {
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'gaji_pokok' => 5_000_000,
@@ -196,7 +192,7 @@ test('THR only enters payroll in its configured period', function () {
 });
 
 test('payroll period moves from draft to processed and paid', function () {
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     Karyawan::factory()->create(['status_karyawan' => KaryawanStatus::Pkwt->value]);
     $period = PayrollPeriod::factory()->create();
 
@@ -215,7 +211,7 @@ test('payroll period moves from draft to processed and paid', function () {
 });
 
 test('payroll cannot be created without active employees', function () {
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
 
     $this->actingAs($admin)
         ->from('/admin/payroll')
@@ -230,8 +226,8 @@ test('payroll cannot be created without active employees', function () {
     $this->assertDatabaseCount('payroll_periods', 0);
 });
 
-test('payroll pages render period details for senior admins', function () {
-    $admin = User::factory()->create(['role' => 6]);
+test('payroll pages render period details for developers', function () {
+    $admin = User::factory()->create(['role' => 8]);
     $period = PayrollPeriod::factory()->create(['name' => 'November Payroll']);
     Karyawan::factory()->create(['status_karyawan' => KaryawanStatus::Pkwt->value]);
 
@@ -243,13 +239,21 @@ test('payroll pages render period details for senior admins', function () {
             ->where('period.name', 'November Payroll'));
 });
 
-test('payroll forbids admin and lower roles', function (int $role) {
+test('payroll forbids non developer roles', function (int $role) {
     $user = User::factory()->create(['role' => $role]);
 
     $this->actingAs($user)->get('/admin/payroll')->assertForbidden();
+    $this->actingAs($user)->post('/admin/payroll', [
+        'name' => 'Forbidden Payroll',
+        'start_date' => '2026-11-01',
+        'end_date' => '2026-11-30',
+        'pay_date' => '2026-12-01',
+    ])->assertForbidden();
 })->with([
-    'admin' => [5],
     'supervisor' => [4],
+    'admin' => [5],
+    'senior admin' => [6],
+    'super admin' => [7],
 ]);
 
 function createPayrollMonthAttendance(

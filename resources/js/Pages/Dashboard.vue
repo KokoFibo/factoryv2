@@ -75,21 +75,29 @@ const quickLinks = computed(() => {
             icon: "pi pi-clock",
             tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
         },
-        {
+    ] : [];
+
+    if (permissions.value.accessPayroll) {
+        links.push({
             title: "Payroll",
             description: "Proses penggajian",
             routeName: "admin.payroll.index",
             icon: "pi pi-wallet",
             tone: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
-        },
-        {
-            title: "Reports",
-            description: "Laporan operasional",
-            routeName: "admin.reports.index",
-            icon: "pi pi-chart-bar",
-            tone: "bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300",
-        },
-    ] : [];
+        });
+    }
+
+    if (permissions.value.managePayroll) {
+        links.push(
+            {
+                title: "Reports",
+                description: "Laporan operasional",
+                routeName: "admin.reports.index",
+                icon: "pi pi-chart-bar",
+                tone: "bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300",
+            },
+        );
+    }
 
     if (permissions.value.superAdmin) {
         links.unshift({

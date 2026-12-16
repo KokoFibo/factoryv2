@@ -185,7 +185,7 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         Route::delete('/{leaveRequest}', [LeaveRequestController::class, 'destroy'])->name('destroy');
     });
 
-    Route::middleware('can:access-payroll-reports')->prefix('payroll')->name('payroll.')->group(function () {
+    Route::middleware('can:access-payroll')->prefix('payroll')->name('payroll.')->group(function () {
         Route::get('/', [PayrollController::class, 'index'])->name('index');
         Route::post('/', [PayrollController::class, 'store'])->name('store');
         Route::get('/{payrollPeriod}', [PayrollController::class, 'show'])->name('show');

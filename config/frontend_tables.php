@@ -22,8 +22,6 @@ return [
                 'gaji_bpjs' => ['label' => 'Gaji BPJS', 'type' => 'currency', 'sort' => 'gaji_bpjs', 'width' => 130, 'visible' => true],
                 'gaji_overtime' => ['label' => 'Overtime', 'type' => 'currency', 'sort' => 'gaji_overtime', 'width' => 130, 'visible' => true],
                 'tanggal_update' => ['label' => 'Last Adjust', 'type' => 'date', 'sort' => 'tanggal_update', 'width' => 125, 'visible' => true],
-                'iuran_air' => ['label' => 'Iuran Air', 'type' => 'currency', 'sort' => 'iuran_air', 'width' => 125, 'visible' => true],
-                'iuran_locker' => ['label' => 'Iuran Locker', 'type' => 'currency', 'sort' => 'iuran_locker', 'width' => 135, 'visible' => true],
                 'email' => ['label' => 'Email', 'type' => 'string', 'sort' => 'email', 'width' => 220, 'visible' => false],
                 'tanggal_bergabung' => ['label' => 'Tanggal Bergabung', 'type' => 'date', 'sort' => 'tanggal_bergabung', 'width' => 150, 'visible' => false],
                 'tanggal_resigned' => ['label' => 'Tanggal Resigned', 'type' => 'date', 'sort' => 'tanggal_resigned', 'width' => 150, 'visible' => false],

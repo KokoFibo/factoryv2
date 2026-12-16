@@ -84,7 +84,7 @@ test('sick and permission use annual leave only when requested', function () {
 
 test('sick charged to annual leave is paid by payroll', function () {
     annualPolicy(2026, 12, 3);
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $employee = annualLeaveEmployee(['gaji_pokok' => 5_000_000]);
     $this->actingAs($admin)
         ->post(route('admin.leave-requests.store'), annualLeavePayload($employee, [
@@ -109,7 +109,7 @@ test('sick charged to annual leave is paid by payroll', function () {
 
 test('request is split into paid and unpaid days when annual balance is insufficient', function () {
     annualPolicy(2026, 3, 0);
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $employee = annualLeaveEmployee(['gaji_pokok' => 5_000_000]);
 
     $this->actingAs($admin)
@@ -156,7 +156,7 @@ test('request is split into paid and unpaid days when annual balance is insuffic
 
 test('annual leave days are counted only in the payroll period containing each date', function () {
     annualPolicy(2026, 12, 0);
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $employee = annualLeaveEmployee(['gaji_pokok' => 5_000_000]);
 
     $this->actingAs($admin)

@@ -102,16 +102,12 @@ function validEmployeePayload(array $overrides = []): array
         'gaji_tetap' => 750_000,
         'gaji_overtime' => 500_000,
         'gaji_shift_malam_satpam' => 0,
-        'bonus' => 0,
         'tunjangan_jabatan' => 0,
         'tunjangan_bahasa' => 0,
         'tunjangan_skill' => 0,
         'tunjangan_lembur_sabtu' => 0,
         'tunjangan_lama_kerja' => 0,
         'tunjangan_housing' => 400_000,
-        'iuran_air' => 50_000,
-        'denda' => 0,
-        'iuran_locker' => 25_000,
         'gaji_bpjs' => 250_000,
         'potongan_jht' => true,
         'potongan_jp' => true,
@@ -528,13 +524,12 @@ test('employee BRI account accepts exactly fifteen digits and remains optional',
     'empty' => [null],
 ]);
 
-test('employee edit records salary overtime and THR history without bonus', function () {
+test('employee edit records salary overtime and THR history', function () {
     $admin = User::factory()->create(['role' => 6]);
     $employee = Karyawan::factory()->create([
         'status_karyawan' => KaryawanStatus::Pkwt->value,
         'gaji_pokok' => 5_000_000,
         'gaji_overtime' => 500_000,
-        'bonus' => 100_000,
         'thr_amount' => 1_000_000,
         'thr_period' => '2026-12',
     ]);
@@ -543,7 +538,6 @@ test('employee edit records salary overtime and THR history without bonus', func
         ->put(route('admin.employees.update', $employee), validEmployeePayload([
             'gaji_pokok' => 5_500_000,
             'gaji_overtime' => 650_000,
-            'bonus' => 999_999,
             'thr_amount' => 2_000_000,
             'thr_period' => '2027-01',
         ]))
@@ -563,8 +557,7 @@ test('employee edit records salary overtime and THR history without bonus', func
         ->old_thr_amount->toBe(1_000_000)
         ->new_thr_amount->toBe(2_000_000)
         ->old_thr_period->toBe('2026-12')
-        ->new_thr_period->toBe('2027-01')
-        ->bonus_amount->toBeNull();
+        ->new_thr_period->toBe('2027-01');
 });
 
 test('employee email cannot collide with an application user', function () {

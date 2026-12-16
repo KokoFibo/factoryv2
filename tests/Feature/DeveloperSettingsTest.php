@@ -262,6 +262,7 @@ test('developer can replace all destination employees from source', function () 
             'emails_cleared' => 0,
             'accounts_cleared' => 0,
             'directorates_cleared' => 0,
+            'iuran_air_adjustments_created' => 4,
         ],
         'reference_data' => [],
     ];
@@ -276,7 +277,8 @@ test('developer can replace all destination employees from source', function () 
         ->assertSessionHas('migration_result', $result)
         ->assertSessionHas('toast', fn (array $toast): bool => $toast['type'] === 'success'
             && str_contains($toast['message'], '2 data lama dihapus')
-            && str_contains($toast['message'], '3 data karyawan source'));
+            && str_contains($toast['message'], '3 data karyawan source')
+            && str_contains($toast['message'], '4 potongan Iuran Air recurring'));
 });
 
 test('non developers cannot replace destination employees', function () {

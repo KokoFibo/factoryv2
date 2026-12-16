@@ -78,8 +78,6 @@ class EmployeeController extends Controller
         'gaji_bpjs',
         'gaji_overtime',
         'tanggal_update',
-        'iuran_air',
-        'iuran_locker',
     ];
 
     public function __construct(
@@ -131,8 +129,6 @@ class EmployeeController extends Controller
                     'gaji_bpjs' => $karyawan->gaji_bpjs,
                     'gaji_overtime' => $karyawan->gaji_overtime,
                     'tanggal_update' => $karyawan->tanggal_update?->format('Y-m-d'),
-                    'iuran_air' => $karyawan->iuran_air,
-                    'iuran_locker' => $karyawan->iuran_locker,
                     'is_incomplete' => $this->isIncomplete($karyawan),
                     'tanggal_bergabung' => $karyawan->tanggal_bergabung?->toDateString(),
                     'tanggal_resigned' => $karyawan->tanggal_resigned?->toDateString(),
@@ -968,9 +964,9 @@ class EmployeeController extends Controller
 
         foreach ([
             'gaji_pokok', 'gaji_tetap', 'gaji_overtime', 'gaji_shift_malam_satpam',
-            'bonus', 'thr_amount', 'tunjangan_jabatan', 'tunjangan_bahasa', 'tunjangan_skill',
+            'thr_amount', 'tunjangan_jabatan', 'tunjangan_bahasa', 'tunjangan_skill',
             'tunjangan_lembur_sabtu', 'tunjangan_lama_kerja', 'tunjangan_housing',
-            'iuran_air', 'denda', 'iuran_locker', 'gaji_bpjs',
+            'gaji_bpjs',
         ] as $field) {
             $attributes[$field] = karyawan_money_to_int($attributes[$field] ?? null);
         }

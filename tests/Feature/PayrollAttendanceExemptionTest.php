@@ -91,7 +91,7 @@ test('exemption rejects hourly employees and overlapping active periods', functi
 });
 
 test('payroll exemption ignores punches and pays full salary without overtime or night shift', function () {
-    $admin = User::factory()->create(['role' => 6]);
+    $admin = User::factory()->create(['role' => 8]);
     $securityPosition = Jabatan::factory()->create([
         'id' => 17,
         'name' => 'Security',
