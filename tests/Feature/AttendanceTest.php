@@ -640,13 +640,13 @@ test('monthly employee with first in and early second out calculates without rev
 
     expect($record)
         ->status->toBe('present')
-        ->worked_hours->toBe('3.1')
+        ->worked_hours->toBe('3.0')
         ->worked_days->toBe('1.0')
         ->late_minutes->toBe(0)
         ->late_penalty_hours->toBeNull()
         ->early_leave_minutes->toBe(296)
         ->requires_review->toBeFalse()
-        ->comparison_notes->toContain('Dua punch karyawan bulanan dihitung sebagai first in sampai second out');
+        ->comparison_notes->toContain('Dua punch karyawan dihitung sebagai first in sampai second out');
 });
 
 test('general employee with only first in and first out requires review and records arrival lateness', function () {
@@ -678,13 +678,13 @@ test('general employee with only first in and first out requires review and reco
 
     expect($record)
         ->status->toBe('late')
-        ->worked_hours->toBe('3.7')
+        ->worked_hours->toBe('3.0')
         ->worked_days->toBe('1.0')
         ->late_minutes->toBe(10)
         ->late_penalty_hours->toBeNull()
         ->early_leave_minutes->toBe(0)
         ->requires_review->toBeTrue()
-        ->comparison_notes->toContain('Dua punch karyawan bulanan hanya membentuk segmen pagi');
+        ->comparison_notes->toContain('Dua punch hanya membentuk segmen pagi');
 });
 
 test('non-security profiles with only three punches require review', function (
@@ -2189,7 +2189,7 @@ test('hourly OS early break out changes actual work without becoming a late arri
 
     expect($record)
         ->status->toBe('present')
-        ->worked_hours->toBe('8.0')
+        ->worked_hours->toBe('7.0')
         ->late_minutes->toBe(0)
         ->late_penalty_hours->toBeNull()
         ->comparison_notes->toContain('Keluar istirahat 1 menit lebih awal.');

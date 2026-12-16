@@ -2,7 +2,6 @@
 
 use App\Enums\OutsourceType;
 use App\Enums\PayrollMethod;
-use App\Models\AdminVisibilitySetting;
 use App\Models\AttendanceRecord;
 use App\Models\CalendarOverride;
 use App\Models\Company;
@@ -12,7 +11,6 @@ use App\Models\Karyawan;
 use App\Models\NationalHoliday;
 use App\Models\SpecialWorkSchedule;
 use App\Models\User;
-use App\Support\Attendance\AttendancePolicySettings;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function attendancePolicyEmployee(
@@ -105,6 +103,28 @@ test('hourly OS employee late arrival is rounded to the next credited hour', fun
         ->assertInertia(fn (Assert $page) => $page
             ->where('records.data.0.status_label', 'Terlambat')
             ->where('records.data.0.late_fields', ['first_in']));
+});
+
+test('friday day shift keeps a half-hour regular result after lateness', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-20',
+                ['08:04', '11:30', '13:00', '17:00'],
+            ),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->worked_hours->toBe('6.5')
+        ->status->toBe('late')
+        ->late_minutes->toBe(4)
+        ->requires_review->toBeFalse();
 });
 
 test('hourly OS early arrival never starts credited work before the day schedule', function () {
@@ -202,7 +222,7 @@ test('monthly employee stopped at break does not receive the former floored five
         ->assertRedirect();
 
     expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
-        ->worked_hours->toBe('4.5')
+        ->worked_hours->toBe('4.0')
         ->has_missing_punch->toBeTrue()
         ->requires_review->toBeTrue();
 });
@@ -290,7 +310,36 @@ test('monthly employee with three punches gets zero hours and review', function 
         ->requires_review->toBeTrue();
 });
 
-test('hourly OS employee with fewer than four punches gets zero hours and review', function () {
+test('hourly and monthly employees calculate two-punch work pairs and overtime with review', function (
+    string $payrollMethod,
+    array $punches,
+    string $expectedWorkedHours,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(
+        OutsourceType::Os,
+        PayrollMethod::from($payrollMethod),
+    );
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload($employee, '2026-11-19', $punches),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->worked_hours->toBe($expectedWorkedHours)
+        ->overtime_hours->toBe('1.0')
+        ->requires_review->toBeTrue();
+})->with([
+    'hourly first in and first out' => ['hourly', ['08:00', '18:00', null, null], '8.0'],
+    'monthly first in and first out' => ['monthly', ['08:00', '18:00', null, null], '8.0'],
+    'hourly second in and second out' => ['hourly', [null, null, '13:00', '18:00'], '4.0'],
+    'monthly second in and second out' => ['monthly', [null, null, '13:00', '18:00'], '4.0'],
+]);
+
+test('hourly employee with first in and second out gets the friday maximum and review', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
 
@@ -302,31 +351,27 @@ test('hourly OS employee with fewer than four punches gets zero hours and review
         ->assertRedirect();
 
     expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
-        ->worked_hours->toBe('0.0')
+        ->worked_hours->toBe('7.5')
         ->has_missing_punch->toBeTrue()
         ->requires_review->toBeTrue();
 });
 
-test('developer punch setting can allow hourly OS employees to use two punches', function () {
+test('hourly employee with only first in and second out gets maximum regular hours plus overtime and review', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
-    AdminVisibilitySetting::factory()->create([
-        'id' => 1,
-        'attendance_required_punch_count' => 4,
-    ]);
-    app(AttendancePolicySettings::class)->updateRequiredPunchCount(2);
 
     $this->actingAs($admin)
         ->put(
             route('admin.attendance.update-inline'),
-            attendancePolicyPayload($employee, '2026-11-20', ['08:00', null, null, '15:30']),
+            attendancePolicyPayload($employee, '2026-11-19', ['08:00', null, null, '18:00']),
         )
         ->assertRedirect();
 
     expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
-        ->worked_hours->toBe('6.0')
-        ->has_missing_punch->toBeFalse()
-        ->requires_review->toBeFalse();
+        ->worked_hours->toBe('8.0')
+        ->overtime_hours->toBe('1.0')
+        ->has_missing_punch->toBeTrue()
+        ->requires_review->toBeTrue();
 });
 
 test('night shift segments and second in lateness use full timestamps across midnight', function () {
@@ -355,7 +400,7 @@ test('night shift segments and second in lateness use full timestamps across mid
         ->requires_review->toBeFalse();
 });
 
-test('hourly OS employee uses hours, breaks, and punch override from a special schedule', function () {
+test('hourly employee with two endpoint punches uses the special schedule maximum and requires review', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
     $specialSchedule = SpecialWorkSchedule::factory()->create([
@@ -385,9 +430,9 @@ test('hourly OS employee uses hours, breaks, and punch override from a special s
         ->assertRedirect();
 
     expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
-        ->worked_hours->toBe('5.0')
+        ->worked_hours->toBe('6.0')
         ->has_missing_punch->toBeFalse()
-        ->requires_review->toBeFalse();
+        ->requires_review->toBeTrue();
 });
 
 test('new employee policy still maps hours into holiday fields on a national holiday', function () {

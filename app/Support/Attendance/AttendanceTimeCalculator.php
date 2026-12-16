@@ -173,6 +173,7 @@ class AttendanceTimeCalculator
             );
         }
 
+        $workedHours = $this->floorRegularHours($schedule, $workedHours);
         $nightShiftAllowance = $this->nightShiftAllowance(
             $schedule,
             $firstOut,
@@ -352,6 +353,49 @@ class AttendanceTimeCalculator
             ]);
         }
 
+        if (
+            ! $isMonthlyEmployee
+            && $regularPunchCount === 2
+            && isset($punches[0], $punches[3])
+        ) {
+            $secondOut = $punches[3]['punched_at'];
+            $overtimeIn = $punches[4]['punched_at'] ?? null;
+            $overtimeOut = $punches[5]['punched_at'] ?? null;
+            $notes = [
+                'Karyawan per jam dengan dua punch first in dan second out dihitung memakai maksimum jam kerja reguler serta wajib review.',
+            ];
+            $requiresReview = true;
+            $workedHours = $this->floorRegularHours(
+                $schedule,
+                $schedule->standardWorkHours,
+            );
+            $overtimeHours = $this->overtimeHours(
+                $schedule,
+                $secondOut,
+                $overtimeIn,
+                $overtimeOut,
+                $notes,
+                $requiresReview,
+            );
+            $nightShiftAllowance = $this->nightShiftAllowance(
+                $schedule,
+                null,
+                $secondOut,
+                $overtimeOut,
+                $workedHours,
+                $notes,
+            );
+
+            return $this->employeeResult(
+                schedule: $schedule,
+                workedHours: $workedHours,
+                overtimeHours: $overtimeHours,
+                nightShiftAllowance: $nightShiftAllowance,
+                requiresReview: $requiresReview,
+                notes: $notes,
+            );
+        }
+
         $issues = $this->punchCompletenessIssues(
             $punches,
             $schedule->profile,
@@ -361,8 +405,13 @@ class AttendanceTimeCalculator
             $issues,
             fn (string $issue): bool => $issue !== 'Pasangan masuk dan keluar lembur tidak lengkap.',
         ));
+        $hasPartialWorkPair = $regularPunchCount === 2
+            && (
+                (isset($punches[0], $punches[1]))
+                || (isset($punches[2], $punches[3]))
+            );
 
-        if (! $isMonthlyEmployee && $regularIssues !== []) {
+        if (! $isMonthlyEmployee && $regularIssues !== [] && ! $hasPartialWorkPair) {
             return $this->emptyResult(true, $issues);
         }
 
@@ -377,8 +426,9 @@ class AttendanceTimeCalculator
         $requiresReview = $issues !== [];
         $regularEnd = $schedule->expectedCheckOut;
         $workedHours = 0.0;
+        $overtimeReference = $secondOut;
 
-        if ($isMonthlyEmployee && $regularPunchCount === 2) {
+        if ($regularPunchCount === 2) {
             $requiresReview = true;
 
             if ($firstIn !== null && $secondOut !== null) {
@@ -401,7 +451,7 @@ class AttendanceTimeCalculator
                     ),
                 );
                 $requiresReview = false;
-                $notes[] = 'Dua punch karyawan bulanan dihitung sebagai first in sampai second out dengan istirahat sesuai jadwal.';
+                $notes[] = 'Dua punch karyawan dihitung sebagai first in sampai second out dengan istirahat sesuai jadwal.';
             } elseif ($firstIn !== null && $firstOut !== null) {
                 $creditedFirstStart = $this->creditedStart(
                     $schedule->expectedCheckIn,
@@ -414,7 +464,8 @@ class AttendanceTimeCalculator
                     $creditedFirstStart,
                     $this->minimum($firstOut, $regularEnd),
                 );
-                $notes[] = 'Dua punch karyawan bulanan hanya membentuk segmen pagi; segmen dihitung tetapi wajib review.';
+                $overtimeReference = $firstOut;
+                $notes[] = 'Dua punch hanya membentuk segmen pagi; jam kerja dan lembur dihitung tetapi wajib review.';
             } elseif ($secondIn !== null && $secondOut !== null) {
                 $expectedBreakReturn = $this->scheduledBreakReturnTime($schedule) ?? $secondIn;
                 $creditedSecondStart = $this->creditedStart(
@@ -428,11 +479,11 @@ class AttendanceTimeCalculator
                     $creditedSecondStart,
                     $this->minimum($secondOut, $regularEnd),
                 );
-                $notes[] = 'Dua punch karyawan bulanan hanya membentuk segmen setelah istirahat; segmen dihitung tetapi wajib review.';
+                $notes[] = 'Dua punch hanya membentuk segmen setelah istirahat; jam kerja dan lembur dihitung tetapi wajib review.';
             } else {
                 return $this->emptyResult(true, [
                     ...$issues,
-                    'Dua punch karyawan bulanan tidak membentuk pasangan kerja yang dapat dihitung; wajib review.',
+                    'Dua punch tidak membentuk pasangan kerja yang dapat dihitung; wajib review.',
                 ]);
             }
         } elseif ($firstIn === null || $secondOut === null) {
@@ -493,11 +544,14 @@ class AttendanceTimeCalculator
             );
         }
 
-        $workedHours = round(min($schedule->standardWorkHours, $workedHours), 2);
-        $notes[] = 'Perhitungan aktual: jam reguler dihitung dari segmen kerja sesuai jadwal tanpa menghitung istirahat.';
+        $workedHours = $this->floorRegularHours(
+            $schedule,
+            min($schedule->standardWorkHours, $workedHours),
+        );
+        $notes[] = 'Perhitungan aktual: jam reguler dihitung dari segmen kerja sesuai jadwal tanpa menghitung istirahat lalu dibulatkan ke bawah.';
         $overtimeHours = $this->overtimeHours(
             $schedule,
-            $secondOut,
+            $overtimeReference,
             $overtimeIn,
             $overtimeOut,
             $notes,
@@ -1179,6 +1233,17 @@ class AttendanceTimeCalculator
     private function floorToHalfHour(float $hours): float
     {
         return floor(($hours + 0.000001) * 2) / 2;
+    }
+
+    private function floorRegularHours(AttendanceSchedule $schedule, float $hours): float
+    {
+        $hours = max(0.0, $hours);
+
+        if ($schedule->shift === 'day' && $schedule->expectedCheckIn->isFriday()) {
+            return $this->floorToHalfHour($hours);
+        }
+
+        return (float) floor($hours + 0.000001);
     }
 
     private function minimum(CarbonImmutable $first, CarbonImmutable $second): CarbonImmutable

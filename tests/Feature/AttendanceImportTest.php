@@ -388,8 +388,8 @@ test('attendance import maps two effective punches to first in and second out', 
         ->duplicate_punch_count->toBe(2)
         ->has_missing_punch->toBeFalse()
         ->requires_review->toBeFalse()
-        ->worked_hours->toBe('7.1')
-        ->comparison_notes->toContain('Dua punch karyawan bulanan dihitung sebagai first in sampai second out');
+        ->worked_hours->toBe('7.0')
+        ->comparison_notes->toContain('Dua punch karyawan dihitung sebagai first in sampai second out');
 });
 
 test('attendance import maps the break pair inside the configured break window', function () {
@@ -647,7 +647,7 @@ test('attendance import keeps a midday break punch out of second out and applies
         ->first_out->toBe('12:04:00')
         ->second_in->toBeNull()
         ->second_out->toBeNull()
-        ->worked_hours->toBe('4.1')
+        ->worked_hours->toBe('4.0')
         ->late_minutes->toBe(0)
         ->late_penalty_hours->toBeNull()
         ->requires_review->toBeTrue()
@@ -931,7 +931,7 @@ test('attendance import applies second in return time and tolerance', function (
         ->status->toBe('late')
         ->late_minutes->toBe(4)
         ->late_penalty_hours->toBeNull()
-        ->worked_hours->toBe('7.5')
+        ->worked_hours->toBe('7.0')
         ->comparison_notes->toContain('Terlambat masuk istirahat 4 menit.');
 });
 
