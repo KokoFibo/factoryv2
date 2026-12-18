@@ -44,6 +44,17 @@ class AttendanceTimeCalculator
         $notes = [];
         $requiresReview = false;
 
+        if ($employee !== null) {
+            $policySettings = $this->policySettings ??= new AttendancePolicySettings;
+
+            if ($policySettings->isMonthlyEmployee($employee)) {
+                return $this->monthlyEmployeeHours(
+                    $schedule,
+                    $punches,
+                );
+            }
+        }
+
         if (
             $employee !== null
             && ! in_array($schedule->profile, ['security', 'qc_aging'], true)
@@ -153,6 +164,20 @@ class AttendanceTimeCalculator
                 $notes,
                 $requiresReview,
             );
+            $workedHours = $this->deductQcAgingFirstInLateness(
+                $schedule,
+                $firstIn,
+                $workedHours,
+                $notes,
+            );
+            $workedHours = $this->deductQcAgingBreakLateness(
+                $schedule,
+                $firstOut,
+                $secondIn,
+                $workedHours,
+                $notes,
+                $requiresReview,
+            );
         } else {
             if ($firstOut === null || $secondIn === null) {
                 $notes[] = 'Punch istirahat tidak ditemukan; jam kerja memakai batas maksimal dan record masuk review.';
@@ -174,11 +199,28 @@ class AttendanceTimeCalculator
         }
 
         $workedHours = $this->floorRegularHours($schedule, $workedHours);
+
+        if (! $isHalfDay) {
+            $workedHours = $this->deductEarlyFirstOutHours(
+                $schedule,
+                $firstOut,
+                $workedHours,
+                $notes,
+                $secondIn,
+            );
+            $workedHours = $this->deductEarlyCheckoutHours(
+                $schedule,
+                $secondOut,
+                $workedHours,
+                $notes,
+            );
+        }
         $nightShiftAllowance = $this->nightShiftAllowance(
             $schedule,
+            $firstIn,
             $firstOut,
+            $secondIn,
             $secondOut,
-            $overtimeOut,
             $workedHours,
             $notes,
         );
@@ -216,6 +258,107 @@ class AttendanceTimeCalculator
             'is_two_punch_break_exit' => false,
             'notes' => $notes,
         ];
+    }
+
+    /**
+     * @param  list<array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null>  $punches
+     * @return array{
+     *     worked_hours: float,
+     *     overtime_hours: float,
+     *     holiday_worked_hours: float,
+     *     holiday_overtime_hours: float,
+     *     night_shift_allowance: float,
+     *     requires_review: bool,
+     *     is_half_day: bool,
+     *     is_two_punch_break_exit: bool,
+     *     notes: list<string>
+     * }
+     */
+    private function monthlyEmployeeHours(
+        AttendanceSchedule $schedule,
+        array $punches,
+    ): array {
+        $regularPunchCount = count(array_filter(array_slice($punches, 0, 4)));
+
+        if ($regularPunchCount === 0) {
+            return $this->emptyResult();
+        }
+
+        $firstIn = $punches[0]['punched_at'] ?? null;
+        $firstOut = $punches[1]['punched_at'] ?? null;
+        $secondIn = $punches[2]['punched_at'] ?? null;
+        $secondOut = $punches[3]['punched_at'] ?? null;
+        $overtimeIn = $punches[4]['punched_at'] ?? null;
+        $overtimeOut = $punches[5]['punched_at'] ?? null;
+        $issues = $this->punchCompletenessIssues(
+            $punches,
+            $schedule->profile,
+            2,
+        );
+        $hasTwoPunchEndpointPair = $regularPunchCount === 2
+            && $firstIn !== null
+            && $secondOut !== null;
+        $requiresReview = ! $hasTwoPunchEndpointPair
+            && ($regularPunchCount !== 4 || $issues !== []);
+        $notes = $issues;
+
+        if ($regularPunchCount === 3) {
+            $notes[] = 'Karyawan bulanan dengan tiga punch wajib review; jam kerja memakai maksimum jadwal.';
+        }
+
+        $workedHours = $this->floorRegularHours(
+            $schedule,
+            $schedule->standardWorkHours,
+        );
+        $notes[] = 'Karyawan bulanan: jam kerja reguler memakai maksimum jadwal; keterlambatan dan keluar cepat tidak mengurangi jam kerja.';
+
+        if ($schedule->profile === 'qc_aging') {
+            $overtimeHours = $this->qcAgingSeparatedOvertimeHours(
+                $schedule,
+                $secondOut,
+                $overtimeIn,
+                $overtimeOut,
+                $notes,
+            );
+        } elseif ($schedule->profile === 'security') {
+            [, $overtimeHours] = $this->securityHours(
+                $schedule,
+                $firstIn ?? $schedule->expectedCheckIn,
+                $firstOut,
+                $secondOut,
+                $overtimeOut,
+                $notes,
+                $requiresReview,
+            );
+        } else {
+            $overtimeHours = $this->overtimeHours(
+                $schedule,
+                $secondOut ?? $firstOut,
+                $overtimeIn,
+                $overtimeOut,
+                $notes,
+                $requiresReview,
+            );
+        }
+
+        $nightShiftAllowance = $this->nightShiftAllowance(
+            $schedule,
+            $firstIn,
+            $firstOut,
+            $secondIn,
+            $secondOut,
+            $workedHours,
+            $notes,
+        );
+
+        return $this->employeeResult(
+            schedule: $schedule,
+            workedHours: $workedHours,
+            overtimeHours: $overtimeHours,
+            nightShiftAllowance: $nightShiftAllowance,
+            requiresReview: $requiresReview,
+            notes: $notes,
+        );
     }
 
     private function isHalfDay(
@@ -358,16 +501,39 @@ class AttendanceTimeCalculator
             && $regularPunchCount === 2
             && isset($punches[0], $punches[3])
         ) {
+            $firstIn = $punches[0]['punched_at'];
             $secondOut = $punches[3]['punched_at'];
             $overtimeIn = $punches[4]['punched_at'] ?? null;
             $overtimeOut = $punches[5]['punched_at'] ?? null;
+            $penalty = $this->scheduledPenaltyHours(
+                $schedule,
+                $firstIn,
+                null,
+                null,
+                $secondOut,
+                $policySettings->toleranceMinutes(),
+            );
             $notes = [
                 'Karyawan per jam dengan dua punch first in dan second out dihitung memakai maksimum jam kerja reguler serta wajib review.',
             ];
-            $requiresReview = true;
-            $workedHours = $this->floorRegularHours(
+            $requiresReview = $requiredPunchCount === 4;
+
+            if (! $requiresReview) {
+                $notes = [
+                    'Karyawan per jam dengan dua punch first in dan second out dihitung memakai maksimum jam kerja reguler sesuai ketentuan dua punch.',
+                ];
+            }
+            $workedHours = max(
+                0.0,
+                $this->floorRegularHours(
+                    $schedule,
+                    $schedule->standardWorkHours,
+                ) - $penalty['total'],
+            );
+            $notes[] = $this->penaltyHoursNote(
                 $schedule,
-                $schedule->standardWorkHours,
+                $penalty,
+                $workedHours,
             );
             $overtimeHours = $this->overtimeHours(
                 $schedule,
@@ -379,9 +545,10 @@ class AttendanceTimeCalculator
             );
             $nightShiftAllowance = $this->nightShiftAllowance(
                 $schedule,
+                $firstIn,
+                null,
                 null,
                 $secondOut,
-                $overtimeOut,
                 $workedHours,
                 $notes,
             );
@@ -426,32 +593,32 @@ class AttendanceTimeCalculator
         $requiresReview = $issues !== [];
         $regularEnd = $schedule->expectedCheckOut;
         $workedHours = 0.0;
+        $workedHoursCalculatedFromEvents = false;
         $overtimeReference = $secondOut;
 
         if ($regularPunchCount === 2) {
             $requiresReview = true;
 
             if ($firstIn !== null && $secondOut !== null) {
-                $creditedFirstStart = $this->creditedStart(
-                    $schedule->expectedCheckIn,
+                $penalty = $this->scheduledPenaltyHours(
+                    $schedule,
                     $firstIn,
+                    null,
+                    null,
+                    $secondOut,
                     $toleranceMinutes,
-                    'first in',
-                    $notes,
                 );
-                $regularLastOut = $this->minimum($secondOut, $regularEnd);
-                $grossHours = $this->hoursBetween($creditedFirstStart, $regularLastOut);
                 $workedHours = max(
                     0.0,
-                    $grossHours - $this->unpaidBreakHours(
+                    $this->floorRegularHours(
                         $schedule,
-                        $creditedFirstStart,
-                        $regularLastOut,
-                        $grossHours,
-                    ),
+                        $schedule->standardWorkHours,
+                    ) - $penalty['total'],
                 );
+                $workedHoursCalculatedFromEvents = true;
                 $requiresReview = false;
-                $notes[] = 'Dua punch karyawan dihitung sebagai first in sampai second out dengan istirahat sesuai jadwal.';
+                $notes[] = 'Dua punch karyawan dihitung memakai maksimum jam kerja reguler dikurangi durasi keterlambatan dan keluar cepat.';
+                $notes[] = $this->penaltyHoursNote($schedule, $penalty, $workedHours);
             } elseif ($firstIn !== null && $firstOut !== null) {
                 $creditedFirstStart = $this->creditedStart(
                     $schedule->expectedCheckIn,
@@ -492,37 +659,31 @@ class AttendanceTimeCalculator
                 'Pasangan punch reguler belum lengkap; jam kerja tidak dihitung.',
             ]);
         } elseif ($firstOut !== null && $secondIn !== null) {
-            $creditedFirstStart = $this->creditedStart(
-                $schedule->expectedCheckIn,
+            $penalty = $this->scheduledPenaltyHours(
+                $schedule,
                 $firstIn,
+                $firstOut,
+                $secondIn,
+                $secondOut,
                 $toleranceMinutes,
-                'first in',
-                $notes,
             );
-            $matchedBreak = $this->matchingBreakRule($schedule, $firstOut, $secondIn);
-            $expectedBreakReturn = $matchedBreak['in']
-                ?? $this->expectedBreakReturnTime($schedule, $firstOut);
-            $creditedSecondStart = $secondIn;
+            $workedHours = max(
+                0.0,
+                $this->floorRegularHours(
+                    $schedule,
+                    $schedule->standardWorkHours,
+                ) - $penalty['total'],
+            );
+            $workedHoursCalculatedFromEvents = true;
+            $notes[] = $this->penaltyHoursNote($schedule, $penalty, $workedHours);
 
-            if ($expectedBreakReturn !== null) {
-                $creditedSecondStart = $this->creditedStart(
-                    $expectedBreakReturn,
-                    $secondIn,
-                    $toleranceMinutes,
-                    'second in',
-                    $notes,
-                );
+            if (
+                $schedule->breakRules !== []
+                && $this->matchingBreakRule($schedule, $firstOut, $secondIn) === null
+            ) {
+                $requiresReview = true;
+                $notes[] = 'Jendela istirahat tidak cocok dengan pedoman jadwal; wajib review.';
             }
-
-            $morningHours = $this->hoursBetween(
-                $creditedFirstStart,
-                $this->minimum($firstOut, $regularEnd),
-            );
-            $afternoonHours = $this->hoursBetween(
-                $creditedSecondStart,
-                $this->minimum($secondOut, $regularEnd),
-            );
-            $workedHours = $morningHours + $afternoonHours;
         } else {
             $creditedFirstStart = $this->creditedStart(
                 $schedule->expectedCheckIn,
@@ -544,11 +705,19 @@ class AttendanceTimeCalculator
             );
         }
 
-        $workedHours = $this->floorRegularHours(
-            $schedule,
-            min($schedule->standardWorkHours, $workedHours),
-        );
-        $notes[] = 'Perhitungan aktual: jam reguler dihitung dari segmen kerja sesuai jadwal tanpa menghitung istirahat lalu dibulatkan ke bawah.';
+        if (! $workedHoursCalculatedFromEvents) {
+            $workedHours = $this->floorRegularHours(
+                $schedule,
+                min($schedule->standardWorkHours, $workedHours),
+            );
+            $workedHours = $this->deductEarlyFirstOutHours(
+                $schedule,
+                $firstOut,
+                $workedHours,
+                $notes,
+            );
+        }
+
         $overtimeHours = $this->overtimeHours(
             $schedule,
             $overtimeReference,
@@ -559,9 +728,10 @@ class AttendanceTimeCalculator
         );
         $nightShiftAllowance = $this->nightShiftAllowance(
             $schedule,
+            $firstIn,
             $firstOut,
+            $secondIn,
             $secondOut,
-            $overtimeOut,
             $workedHours,
             $notes,
         );
@@ -760,8 +930,24 @@ class AttendanceTimeCalculator
         ?CarbonImmutable $firstOut,
         ?CarbonImmutable $secondIn = null,
     ): ?array {
-        return ($this->breakRuleMatcher ??= new AttendanceBreakRuleMatcher)
+        return $this->breakRuleMatcher()
             ->match($schedule, $firstOut, $secondIn);
+    }
+
+    public function checkoutLatenessBoundary(
+        AttendanceSchedule $schedule,
+    ): CarbonImmutable {
+        if ($schedule->profile === 'qc_aging') {
+            if ($schedule->expectedCheckIn->isSaturday()) {
+                return $schedule->expectedCheckOut;
+            }
+
+            return $schedule->shift === 'night'
+                ? $schedule->expectedCheckOut->startOfDay()->setTime(4, 0)
+                : $schedule->expectedCheckIn->startOfDay()->setTime(16, 0);
+        }
+
+        return $schedule->earlyCheckoutCutoff ?? $schedule->expectedCheckOut;
     }
 
     /**
@@ -968,57 +1154,30 @@ class AttendanceTimeCalculator
         }
 
         if ($latestOut === null) {
-            return [$schedule->standardWorkHours, 0.0];
-        }
-
-        if ($schedule->expectedCheckIn->isSaturday()) {
-            $overtimeHours = $this->qcAgingSeparatedOvertimeHours(
+            return [$this->floorRegularHours(
                 $schedule,
-                $secondOut,
-                $overtimeIn,
-                $overtimeOut,
-                $notes,
-            );
-
-            return [$schedule->standardWorkHours, $overtimeHours];
+                $schedule->standardWorkHours,
+            ), 0.0];
         }
 
-        $isDayGroupOne = $schedule->shift === 'day'
+        $regularHours = $schedule->standardWorkHours;
+        $isGroupOne = ! $schedule->expectedCheckIn->isSaturday()
             && $secondOut !== null
-            && $secondOut->lessThan(
-                $schedule->expectedCheckIn->startOfDay()->setTime(17, 0),
-            );
+            && $secondOut->lessThan($schedule->expectedCheckOut);
 
-        if ($isDayGroupOne) {
+        if ($isGroupOne) {
             return $this->qcAgingGroupOneHours(
                 $schedule,
+                $regularHours,
+                $secondOut,
                 $hasOvertimePair,
                 $overtimeIn,
                 $overtimeOut,
-                'pagi',
                 $notes,
             );
         }
 
-        if ($schedule->shift === 'night') {
-            $isNightGroupOne = $secondOut !== null
-                && $secondOut->lessThan(
-                    $schedule->expectedCheckOut->startOfDay()->setTime(5, 0),
-                );
-
-            if ($isNightGroupOne) {
-                return $this->qcAgingGroupOneHours(
-                    $schedule,
-                    $hasOvertimePair,
-                    $overtimeIn,
-                    $overtimeOut,
-                    'malam',
-                    $notes,
-                );
-            }
-        }
-
-        if ($hasOvertimePair) {
+        if ($hasOvertimePair || $schedule->expectedCheckIn->isSaturday()) {
             $overtimeHours = $this->qcAgingSeparatedOvertimeHours(
                 $schedule,
                 $secondOut,
@@ -1027,7 +1186,7 @@ class AttendanceTimeCalculator
                 $notes,
             );
 
-            return [$schedule->standardWorkHours, $overtimeHours];
+            return [$regularHours, $overtimeHours];
         }
 
         $overtimeStart = $schedule->expectedCheckOut;
@@ -1038,7 +1197,7 @@ class AttendanceTimeCalculator
             $this->hoursBetween($overtimeStart, $latestOut),
         );
 
-        return [$schedule->standardWorkHours, $overtimeHours];
+        return [$regularHours, $overtimeHours];
     }
 
     /**
@@ -1052,18 +1211,24 @@ class AttendanceTimeCalculator
         array &$notes,
     ): float {
         $segments = [];
+        $overtimeBoundary = $this->maximum(
+            $schedule->expectedCheckOut,
+            $schedule->expectedOvertimeStart ?? $schedule->expectedCheckOut,
+        );
 
-        if ($secondOut !== null && $secondOut->greaterThan($schedule->expectedCheckOut)) {
+        if ($secondOut !== null && $secondOut->greaterThan($overtimeBoundary)) {
             $segments[] = [
-                'start' => $schedule->expectedCheckOut,
+                'start' => $overtimeBoundary,
                 'end' => $secondOut,
             ];
-            $notes[] = 'QC Aging: second out setelah jadwal pulang dihitung lembur mulai '
-                .$schedule->expectedCheckOut->format('H:i').'.';
+            $notes[] = 'QC Aging: second out setelah batas lembur dihitung lembur mulai '
+                .$overtimeBoundary->format('H:i').'.';
         }
 
         if ($overtimeIn !== null && $overtimeOut !== null) {
-            $overtimeStart = $this->roundOvertimeStart($overtimeIn);
+            $overtimeStart = $this->roundOvertimeStart(
+                $this->maximum($overtimeIn, $overtimeBoundary),
+            );
             $segments[] = [
                 'start' => $overtimeStart,
                 'end' => $overtimeOut,
@@ -1122,20 +1287,40 @@ class AttendanceTimeCalculator
      */
     private function qcAgingGroupOneHours(
         AttendanceSchedule $schedule,
+        float $regularHours,
+        ?CarbonImmutable $secondOut,
         bool $hasOvertimePair,
         ?CarbonImmutable $overtimeIn,
         ?CarbonImmutable $overtimeOut,
-        string $shiftLabel,
         array &$notes,
     ): array {
-        $baseWorkedHours = min(7.0, $schedule->standardWorkHours);
-        $workedHours = $baseWorkedHours;
+        $earlyHours = 0;
+
+        if (
+            $secondOut !== null
+            && $schedule->earlyCheckoutCutoff !== null
+            && $secondOut->lessThan($schedule->earlyCheckoutCutoff)
+        ) {
+            $earlySeconds = $schedule->earlyCheckoutCutoff->getTimestamp()
+                - $secondOut->getTimestamp();
+            $earlyHours = (int) ceil($earlySeconds / 3600);
+        }
+
+        $workedHours = max(0.0, $regularHours - 1.0 - $earlyHours);
         $overtimeHours = 0.0;
-        $subsidyHours = 0.0;
+
+        if ($earlyHours > 0 && $schedule->earlyCheckoutCutoff !== null) {
+            $notes[] = "Keluar lebih cepat sebelum {$schedule->earlyCheckoutCutoff->format('H:i')}: "
+                ."potongan {$earlyHours} jam.";
+        }
 
         if ($hasOvertimePair) {
+            $overtimeBoundary = $this->maximum(
+                $schedule->expectedCheckOut,
+                $schedule->expectedOvertimeStart ?? $schedule->expectedCheckOut,
+            );
             $overtimeStart = $this->roundOvertimeStart(
-                $overtimeIn,
+                $this->maximum($overtimeIn ?? $overtimeBoundary, $overtimeBoundary),
             );
             $overtimeHours = $this->floorToHalfHour(
                 $this->hoursBetween($overtimeStart, $overtimeOut),
@@ -1143,13 +1328,16 @@ class AttendanceTimeCalculator
             $subsidyHours = min(
                 1.0,
                 $overtimeHours,
-                max(0.0, $schedule->standardWorkHours - $baseWorkedHours),
+                max(0.0, $schedule->standardWorkHours - $workedHours),
             );
             $workedHours += $subsidyHours;
             $overtimeHours -= $subsidyHours;
-            $notes[] = "QC Aging kelompok 1 {$shiftLabel}: {$subsidyHours} jam OT dipindahkan ke jam kerja.";
+            $notes[] = 'QC Aging kelompok 1: reguler memakai maksimum jadwal dikurangi 1 jam, '
+                ."potongan cepat {$earlyHours} jam; "
+                ."subsidi lembur {$subsidyHours} jam ditambahkan ke reguler.";
         } else {
-            $notes[] = "QC Aging kelompok 1 {$shiftLabel}: kerja dihitung 7 jam.";
+            $notes[] = 'QC Aging kelompok 1: reguler memakai maksimum jadwal dikurangi 1 jam '
+                ."dan potongan cepat {$earlyHours} jam.";
         }
 
         return [$workedHours, $overtimeHours];
@@ -1158,11 +1346,117 @@ class AttendanceTimeCalculator
     /**
      * @param  list<string>  $notes
      */
-    private function nightShiftAllowance(
+    private function deductQcAgingFirstInLateness(
+        AttendanceSchedule $schedule,
+        CarbonImmutable $firstIn,
+        float $workedHours,
+        array &$notes,
+    ): float {
+        if ($workedHours <= 0) {
+            return $workedHours;
+        }
+
+        $toleranceMinutes = $this->policySettings?->toleranceMinutes()
+            ?? $this->fallbackToleranceMinutes();
+
+        if (! $firstIn->greaterThan($schedule->expectedCheckIn->addMinutes($toleranceMinutes))) {
+            return $workedHours;
+        }
+
+        $roundingNotes = [];
+        $creditedStart = $this->creditedStart(
+            $schedule->expectedCheckIn,
+            $firstIn,
+            $toleranceMinutes,
+            'first in',
+            $roundingNotes,
+        );
+        $latenessHours = $this->hoursBetween($schedule->expectedCheckIn, $creditedStart);
+
+        if ($latenessHours <= 0) {
+            return $workedHours;
+        }
+
+        $notes[] = 'QC Aging: first in melewati toleransi; jam mulai diakui '
+            .$creditedStart->format('H:i')
+            .', jam kerja reguler dipotong '.$latenessHours.' jam.';
+
+        return max(0.0, $workedHours - $latenessHours);
+    }
+
+    /**
+     * @param  list<string>  $notes
+     */
+    private function deductQcAgingBreakLateness(
         AttendanceSchedule $schedule,
         ?CarbonImmutable $firstOut,
+        ?CarbonImmutable $secondIn,
+        float $workedHours,
+        array &$notes,
+        bool &$requiresReview,
+    ): float {
+        if ($secondIn === null || $workedHours <= 0) {
+            return $workedHours;
+        }
+
+        $matchedBreak = $this->matchingBreakRule($schedule, $firstOut, $secondIn);
+
+        if ($matchedBreak === null) {
+            if ($schedule->breakRules !== []) {
+                $requiresReview = true;
+                $notes[] = 'Jendela istirahat tidak cocok dengan pedoman jadwal; wajib review.';
+            }
+
+            return $workedHours;
+        }
+
+        $expectedReturn = $matchedBreak['in'];
+
+        $toleranceMinutes = $this->policySettings?->toleranceMinutes()
+            ?? $this->fallbackToleranceMinutes();
+
+        if (! $secondIn->greaterThan($expectedReturn->addMinutes($toleranceMinutes))) {
+            return $workedHours;
+        }
+
+        if ($schedule->expectedCheckIn->isFriday()) {
+            $lateSeconds = $secondIn->getTimestamp() - $expectedReturn->getTimestamp();
+            $creditedReturn = $expectedReturn->addHours(
+                (int) ceil($lateSeconds / 3600),
+            );
+        } else {
+            $roundingNotes = [];
+            $creditedReturn = $this->creditedStart(
+                $expectedReturn,
+                $secondIn,
+                $toleranceMinutes,
+                'second in',
+                $roundingNotes,
+            );
+        }
+
+        $breakLatenessHours = $this->hoursBetween($expectedReturn, $creditedReturn);
+
+        if ($breakLatenessHours <= 0) {
+            return $workedHours;
+        }
+
+        $notes[] = 'QC Aging: second in melewati toleransi; jam mulai diakui '
+            .$creditedReturn->format('H:i')
+            .', jam kerja reguler dipotong '.$breakLatenessHours.' jam.';
+
+        return max(0.0, $workedHours - $breakLatenessHours);
+    }
+
+    /**
+     * @param  list<string>  $notes
+     */
+    private function nightShiftAllowance(
+        AttendanceSchedule $schedule,
+        ?CarbonImmutable $firstIn,
+        ?CarbonImmutable $firstOut,
+        ?CarbonImmutable $secondIn,
         ?CarbonImmutable $secondOut,
-        ?CarbonImmutable $overtimeOut,
         float $workedHours,
         array &$notes,
     ): float {
@@ -1170,14 +1464,21 @@ class AttendanceTimeCalculator
             return 0.0;
         }
 
+        if ($this->hasLateArrival($schedule, $firstIn, $firstOut, $secondIn)) {
+            $notes[] = 'Allowance shift malam tidak diberikan karena ada keterlambatan.';
+
+            return 0.0;
+        }
+
         if ($schedule->profile === 'security') {
             $lastOut = $secondOut ?? $firstOut;
-            $securityCutoff = $schedule->expectedCheckIn->isSaturday()
-                ? $schedule->expectedCheckOut
-                : $schedule->expectedCheckOut->setTime(5, 0);
 
-            if ($lastOut === null || $lastOut->lessThan($securityCutoff)) {
-                $notes[] = 'Allowance shift malam tidak diberikan karena checkout sebelum batas Security.';
+            if (
+                $firstIn === null
+                || $lastOut === null
+                || $this->hoursBetween($firstIn, $lastOut) + 0.000001 < $schedule->standardWorkHours
+            ) {
+                $notes[] = 'Allowance shift malam tidak diberikan karena jam kerja aktual kurang dari maksimum Security.';
 
                 return 0.0;
             }
@@ -1185,17 +1486,198 @@ class AttendanceTimeCalculator
             return 1.0;
         }
 
-        if ($schedule->profile === 'qc_aging') {
-            $lastOut = $this->latestPunch($firstOut, $secondOut, $overtimeOut);
+        if (
+            $schedule->breakRules !== []
+            && ($firstOut !== null || $secondIn !== null)
+            && $this->matchingBreakRule($schedule, $firstOut, $secondIn) === null
+        ) {
+            $notes[] = 'Allowance shift malam tidak diberikan karena jendela istirahat tidak cocok dengan pedoman jadwal.';
 
-            if ($lastOut === null || $lastOut->lessThan($schedule->expectedCheckOut)) {
-                $notes[] = 'Allowance shift malam tidak diberikan karena checkout sebelum jadwal pulang.';
+            return 0.0;
+        }
 
-                return 0.0;
-            }
+        if ($this->isFirstOutEarlyForMatchedBreak($schedule, $firstOut, $secondIn)) {
+            $notes[] = 'Allowance shift malam tidak diberikan karena first out lebih cepat dari jadwal istirahat.';
+
+            return 0.0;
+        }
+
+        if (
+            $secondOut === null
+            || $secondOut->lessThan($this->checkoutLatenessBoundary($schedule))
+        ) {
+            $notes[] = 'Allowance shift malam tidak diberikan karena second out lebih cepat dari jadwal pulang.';
+
+            return 0.0;
         }
 
         return 1.0;
+    }
+
+    /**
+     * @return array{
+     *     total: int,
+     *     first_in: int,
+     *     first_out: int,
+     *     second_in: int,
+     *     second_out: int
+     * }
+     */
+    private function scheduledPenaltyHours(
+        AttendanceSchedule $schedule,
+        ?CarbonImmutable $firstIn,
+        ?CarbonImmutable $firstOut,
+        ?CarbonImmutable $secondIn,
+        ?CarbonImmutable $secondOut,
+        int $toleranceMinutes,
+    ): array {
+        $penalty = [
+            'total' => 0,
+            'first_in' => 0,
+            'first_out' => 0,
+            'second_in' => 0,
+            'second_out' => 0,
+        ];
+
+        if (
+            $firstIn !== null
+            && $firstIn->greaterThan($schedule->expectedCheckIn->addMinutes($toleranceMinutes))
+        ) {
+            $penalty['first_in'] = $this->ceilHoursBetween(
+                $schedule->expectedCheckIn,
+                $firstIn,
+            );
+        }
+
+        $matchedBreak = $firstOut === null
+            ? null
+            : $this->matchingBreakRule($schedule, $firstOut, $secondIn);
+
+        if (
+            $firstOut !== null
+            && $matchedBreak !== null
+            && $firstOut->lessThan($matchedBreak['out'])
+        ) {
+            $penalty['first_out'] = $this->ceilHoursBetween(
+                $firstOut,
+                $matchedBreak['out'],
+            );
+        }
+
+        if (
+            $secondIn !== null
+            && $matchedBreak !== null
+            && $secondIn->greaterThan(
+                $matchedBreak['in']->addMinutes($toleranceMinutes),
+            )
+        ) {
+            $penalty['second_in'] = $this->ceilHoursBetween(
+                $matchedBreak['in'],
+                $secondIn,
+            );
+        }
+
+        if (
+            $secondOut !== null
+            && $secondOut->lessThan($this->checkoutLatenessBoundary($schedule))
+        ) {
+            $penalty['second_out'] = $this->ceilHoursBetween(
+                $secondOut,
+                $this->checkoutLatenessBoundary($schedule),
+            );
+        }
+
+        $penalty['total'] = $penalty['first_in']
+            + $penalty['first_out']
+            + $penalty['second_in']
+            + $penalty['second_out'];
+
+        return $penalty;
+    }
+
+    /**
+     * @param  array{
+     *     total: int,
+     *     first_in: int,
+     *     first_out: int,
+     *     second_in: int,
+     *     second_out: int
+     * }  $penalty
+     */
+    private function penaltyHoursNote(
+        AttendanceSchedule $schedule,
+        array $penalty,
+        float $workedHours,
+    ): string {
+        $labels = [
+            'first_in' => 'first in',
+            'first_out' => 'first out',
+            'second_in' => 'second in',
+            'second_out' => 'second out',
+        ];
+        $components = [];
+
+        foreach ($labels as $key => $label) {
+            if ($penalty[$key] > 0) {
+                $components[] = "{$label} {$penalty[$key]} jam";
+            }
+        }
+
+        $detail = $components === []
+            ? ''
+            : ' ('.implode(', ', $components).')';
+
+        return 'Jam kerja reguler: maksimum '
+            .$this->floorRegularHours($schedule, $schedule->standardWorkHours)
+            .' jam - total potongan '.$penalty['total'].' jam'
+            .$detail
+            .' = '.$workedHours.' jam.';
+    }
+
+    private function hasLateArrival(
+        AttendanceSchedule $schedule,
+        ?CarbonImmutable $firstIn,
+        ?CarbonImmutable $firstOut,
+        ?CarbonImmutable $secondIn,
+    ): bool {
+        $toleranceMinutes = $this->policySettings?->toleranceMinutes()
+            ?? $this->fallbackToleranceMinutes();
+        $lateAfter = $schedule->expectedCheckIn->addMinutes($toleranceMinutes);
+
+        if ($firstIn !== null && $firstIn->greaterThan($lateAfter)) {
+            return true;
+        }
+
+        if ($secondIn === null) {
+            return false;
+        }
+
+        $matchedBreak = $this->matchingBreakRule($schedule, $firstOut, $secondIn);
+
+        if ($matchedBreak === null) {
+            return false;
+        }
+
+        return $secondIn->greaterThan($matchedBreak['in']->addMinutes($toleranceMinutes));
+    }
+
+    private function isFirstOutEarlyForMatchedBreak(
+        AttendanceSchedule $schedule,
+        ?CarbonImmutable $firstOut,
+        ?CarbonImmutable $secondIn,
+    ): bool {
+        if ($firstOut === null) {
+            return false;
+        }
+
+        $matchedBreak = $this->matchingBreakRule($schedule, $firstOut, $secondIn);
+
+        return $matchedBreak !== null && $firstOut->lessThan($matchedBreak['out']);
+    }
+
+    private function breakRuleMatcher(): AttendanceBreakRuleMatcher
+    {
+        return $this->breakRuleMatcher ??= new AttendanceBreakRuleMatcher;
     }
 
     private function roundOvertimeStart(CarbonImmutable $overtimeStart): CarbonImmutable
@@ -1230,6 +1712,19 @@ class AttendanceTimeCalculator
         return ($end->getTimestamp() - $start->getTimestamp()) / 3600;
     }
 
+    private function ceilHoursBetween(
+        CarbonImmutable $start,
+        CarbonImmutable $end,
+    ): int {
+        if ($end->lessThanOrEqualTo($start)) {
+            return 0;
+        }
+
+        return (int) ceil(
+            ($end->getTimestamp() - $start->getTimestamp()) / 3600,
+        );
+    }
+
     private function floorToHalfHour(float $hours): float
     {
         return floor(($hours + 0.000001) * 2) / 2;
@@ -1244,6 +1739,83 @@ class AttendanceTimeCalculator
         }
 
         return (float) floor($hours + 0.000001);
+    }
+
+    /**
+     * @param  list<string>  $notes
+     */
+    private function deductEarlyCheckoutHours(
+        AttendanceSchedule $schedule,
+        ?CarbonImmutable $secondOut,
+        float $workedHours,
+        array &$notes,
+    ): float {
+        if (
+            $schedule->profile === 'security'
+            || $secondOut === null
+            || $workedHours <= 0
+        ) {
+            return $workedHours;
+        }
+
+        if (
+            $schedule->profile === 'qc_aging'
+            && ! $schedule->expectedCheckIn->isSaturday()
+            && $secondOut->lessThan($schedule->expectedCheckOut)
+        ) {
+            return $workedHours;
+        }
+
+        $checkoutCutoff = $schedule->earlyCheckoutCutoff ?? $schedule->expectedCheckOut;
+
+        if ($schedule->profile === 'qc_aging' && $schedule->expectedCheckIn->isSaturday()) {
+            $checkoutCutoff = $schedule->expectedCheckOut;
+        }
+
+        $penaltyHours = $this->ceilHoursBetween($secondOut, $checkoutCutoff);
+
+        if ($penaltyHours <= 0) {
+            return $workedHours;
+        }
+
+        $notes[] = "Keluar lebih awal: jam kerja reguler dipotong {$penaltyHours} jam.";
+
+        return max(0.0, $workedHours - $penaltyHours);
+    }
+
+    /**
+     * @param  list<string>  $notes
+     */
+    private function deductEarlyFirstOutHours(
+        AttendanceSchedule $schedule,
+        ?CarbonImmutable $firstOut,
+        float $workedHours,
+        array &$notes,
+        ?CarbonImmutable $secondIn = null,
+    ): float {
+        if (
+            $schedule->profile === 'security'
+            || $workedHours <= 0
+            || $firstOut === null
+        ) {
+            return $workedHours;
+        }
+
+        $matchedBreak = $this->matchingBreakRule($schedule, $firstOut, $secondIn);
+
+        if ($matchedBreak === null) {
+            return $workedHours;
+        }
+
+        $penaltyHours = $this->ceilHoursBetween($firstOut, $matchedBreak['out']);
+
+        if ($penaltyHours <= 0) {
+            return $workedHours;
+        }
+
+        $notes[] = "First out lebih cepat dari jadwal istirahat: jam kerja reguler dipotong {$penaltyHours} jam.";
+
+        return max(0.0, $workedHours - $penaltyHours);
     }
 
     private function minimum(CarbonImmutable $first, CarbonImmutable $second): CarbonImmutable

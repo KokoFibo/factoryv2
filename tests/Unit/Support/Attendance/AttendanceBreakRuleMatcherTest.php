@@ -34,6 +34,121 @@ it('matches the closest break shift using first out and second in', function () 
         ->and($matched['in']->format('H:i'))->toBe('12:30');
 });
 
+it('maps a first out before the earliest break shift to that first shift', function () {
+    $schedule = new AttendanceSchedule(
+        profile: 'general',
+        profileLabel: 'Produksi / Umum',
+        shift: 'day',
+        expectedCheckIn: CarbonImmutable::parse('2026-11-19 08:00:00'),
+        expectedCheckOut: CarbonImmutable::parse('2026-11-19 17:00:00'),
+        standardWorkHours: 8,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 4,
+        requiresReview: false,
+        breakRules: [
+            ['out' => '11:00', 'in' => '12:00'],
+            ['out' => '11:30', 'in' => '12:30'],
+            ['out' => '12:00', 'in' => '13:00'],
+        ],
+    );
+    $matcher = new AttendanceBreakRuleMatcher;
+    $matched = $matcher->match(
+        $schedule,
+        CarbonImmutable::parse('2026-11-19 10:59:00'),
+        CarbonImmutable::parse('2026-11-19 13:00:00'),
+    );
+
+    expect($matched['sequence'])->toBe(1)
+        ->and($matched['out']->format('H:i'))->toBe('11:00')
+        ->and($matched['in']->format('H:i'))->toBe('12:00')
+        ->and($matcher->earliestBreakOut($schedule)?->format('H:i'))->toBe('11:00');
+});
+
+it('maps QC aging night break punches to the first matching window', function () {
+    $schedule = new AttendanceSchedule(
+        profile: 'qc_aging',
+        profileLabel: 'QC Aging',
+        shift: 'night',
+        expectedCheckIn: CarbonImmutable::parse('2026-12-07 20:00:00'),
+        expectedCheckOut: CarbonImmutable::parse('2026-12-08 05:00:00'),
+        standardWorkHours: 8,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 4,
+        requiresReview: false,
+        breakRules: [
+            ['out' => '23:00', 'in' => '00:00'],
+            ['out' => '00:00', 'in' => '01:00'],
+        ],
+    );
+    $matched = (new AttendanceBreakRuleMatcher)->match(
+        $schedule,
+        CarbonImmutable::parse('2026-12-07 23:29:00'),
+        CarbonImmutable::parse('2026-12-08 00:03:00'),
+    );
+
+    expect($matched['sequence'])->toBe(1)
+        ->and($matched['out']->format('Y-m-d H:i'))->toBe('2026-12-07 23:00')
+        ->and($matched['in']->format('Y-m-d H:i'))->toBe('2026-12-08 00:00');
+});
+
+it('returns no break match when punches are outside every scheduled window and grace period', function () {
+    $schedule = new AttendanceSchedule(
+        profile: 'general',
+        profileLabel: 'Produksi / Umum',
+        shift: 'day',
+        expectedCheckIn: CarbonImmutable::parse('2026-11-19 08:00:00'),
+        expectedCheckOut: CarbonImmutable::parse('2026-11-19 17:00:00'),
+        standardWorkHours: 8,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 4,
+        requiresReview: false,
+        breakRules: [
+            ['out' => '11:00', 'in' => '12:00'],
+            ['out' => '11:30', 'in' => '12:30'],
+            ['out' => '12:00', 'in' => '13:00'],
+        ],
+    );
+
+    expect((new AttendanceBreakRuleMatcher)->match(
+        $schedule,
+        CarbonImmutable::parse('2026-11-19 14:00:00'),
+        CarbonImmutable::parse('2026-11-19 14:30:00'),
+    ))->toBeNull();
+});
+
+it('uses the nearest first-out window when second in is beyond every break grace period', function () {
+    $schedule = new AttendanceSchedule(
+        profile: 'general',
+        profileLabel: 'Produksi / Umum',
+        shift: 'day',
+        expectedCheckIn: CarbonImmutable::parse('2026-11-23 08:00:00'),
+        expectedCheckOut: CarbonImmutable::parse('2026-11-23 17:00:00'),
+        standardWorkHours: 8,
+        isHolidayPay: false,
+        holidayName: null,
+        expectedPunchCount: 4,
+        requiresReview: false,
+        breakRules: [
+            ['out' => '11:00', 'in' => '12:00'],
+            ['out' => '11:30', 'in' => '12:30'],
+            ['out' => '12:00', 'in' => '13:00'],
+        ],
+    );
+
+    $matched = (new AttendanceBreakRuleMatcher)->match(
+        $schedule,
+        CarbonImmutable::parse('2026-11-23 11:43:00'),
+        CarbonImmutable::parse('2026-11-23 14:04:00'),
+    );
+
+    expect($matched['sequence'])->toBe(2)
+        ->and($matched['out']->format('H:i'))->toBe('11:30')
+        ->and($matched['in']->format('H:i'))->toBe('12:30');
+});
+
 it('matches a night break shift across midnight', function () {
     $schedule = new AttendanceSchedule(
         profile: 'general',

@@ -542,11 +542,8 @@ class AttendanceDatabaseImportService
             $slotPunches['second_out']['punched_at'] ?? null,
             $timeSummary['is_half_day'] || $timeSummary['is_two_punch_break_exit'],
         );
-        $usesNewEmployeePolicy = ! in_array(
-            $schedule->profile,
-            ['security', 'qc_aging'],
-            true,
-        );
+        $usesNewEmployeePolicy = $this->policySettings->isMonthlyEmployee($employee)
+            || ! in_array($schedule->profile, ['security'], true);
         $isLate = $usesNewEmployeePolicy
             ? $lateness['arrival_late_minutes'] > 0
             : $lateness['is_late'];
@@ -578,6 +575,7 @@ class AttendanceDatabaseImportService
             $timeSummary['notes'][] = 'Allowance shift malam tidak diberikan karena ada keterlambatan.';
         }
 
+        $earlyLeaveCutoff = $schedule->earlyCheckoutCutoff ?? $schedule->expectedCheckOut;
         $earlyLeaveMinutes = $schedule->profile !== 'security'
             && (
                 $usesNewEmployeePolicy
@@ -588,20 +586,10 @@ class AttendanceDatabaseImportService
             && $lastPunch !== null
             && ! $hasMissingPunch
             ? max(0, (int) round(
-                ($schedule->expectedCheckOut->getTimestamp() - $lastPunch->getTimestamp()) / 60,
+                ($earlyLeaveCutoff->getTimestamp() - $lastPunch->getTimestamp()) / 60,
             ))
             : 0;
         $latePenaltyHours = null;
-
-        if (! $usesNewEmployeePolicy) {
-            $latePenaltyHours = $lateness['penalty_hours'] > 0
-                ? $lateness['penalty_hours']
-                : null;
-            $timeSummary = $this->timeCalculator->deductWorkHours(
-                $timeSummary,
-                $lateness['penalty_hours'],
-            );
-        }
 
         $notes = [
             ...$notes,

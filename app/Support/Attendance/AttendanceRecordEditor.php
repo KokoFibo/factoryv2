@@ -122,11 +122,8 @@ class AttendanceRecordEditor
             $slots['second_out']['punched_at'] ?? null,
             $timeSummary['is_half_day'] || $timeSummary['is_two_punch_break_exit'],
         );
-        $usesNewEmployeePolicy = ! in_array(
-            $schedule->profile,
-            ['security', 'qc_aging'],
-            true,
-        );
+        $usesNewEmployeePolicy = $this->policySettings->isMonthlyEmployee($karyawan)
+            || ! in_array($schedule->profile, ['security'], true);
         $lateMinutes = $usesNewEmployeePolicy
             ? $lateness['arrival_late_minutes']
             : $lateness['total_minutes'];
@@ -162,6 +159,7 @@ class AttendanceRecordEditor
             && ($existingRecord?->requires_review ?? false)
             && ! $hasMissingPunch
             && ! $timeSummary['requires_review'];
+        $earlyLeaveCutoff = $schedule->earlyCheckoutCutoff ?? $schedule->expectedCheckOut;
         $earlyLeaveMinutes = $schedule->profile !== 'security'
             && (
                 $usesNewEmployeePolicy
@@ -172,20 +170,10 @@ class AttendanceRecordEditor
             && $lastPunch !== null
             && ! $hasMissingPunch
             ? max(0, (int) round(
-                ($schedule->expectedCheckOut->getTimestamp() - $lastPunch->getTimestamp()) / 60,
+                ($earlyLeaveCutoff->getTimestamp() - $lastPunch->getTimestamp()) / 60,
             ))
             : 0;
         $latePenaltyHours = null;
-
-        if (! $usesNewEmployeePolicy) {
-            $latePenaltyHours = $lateness['penalty_hours'] > 0
-                ? $lateness['penalty_hours']
-                : null;
-            $timeSummary = $this->timeCalculator->deductWorkHours(
-                $timeSummary,
-                $lateness['penalty_hours'],
-            );
-        }
         $calculationChanged = $existingRecord !== null
             && $hadResolvedReview
             && $this->hasChangedCalculatedData(

@@ -18,6 +18,12 @@ class AttendanceBreakRuleMatcher
             return null;
         }
 
+        $earliestBreak = $this->earliestBreakRule($schedule);
+
+        if ($earliestBreak !== null && $firstOut->lessThan($earliestBreak['out'])) {
+            return $earliestBreak;
+        }
+
         $forcedSequence = $this->qcAgingDaySequence(
             $schedule,
             $firstOut,
@@ -42,6 +48,9 @@ class AttendanceBreakRuleMatcher
         $bestTotalDistance = null;
         $bestOutDistance = null;
         $bestInDistance = null;
+        $bestFirstOutMatch = null;
+        $bestFirstOutDistance = null;
+        $graceSeconds = $this->breakWindowGraceMinutes() * 60;
 
         foreach (array_values($schedule->breakRules) as $index => $rule) {
             if (! is_array($rule) || ! isset($rule['out'], $rule['in'])) {
@@ -50,7 +59,41 @@ class AttendanceBreakRuleMatcher
 
             $expectedOut = $this->expectedOut($schedule, $rule);
             $expectedIn = $this->expectedIn($rule, $expectedOut);
-            $outDistance = abs($firstOut->getTimestamp() - $expectedOut->getTimestamp());
+            $windowStartsAt = $expectedOut->getTimestamp() - $graceSeconds;
+            $windowEndsAt = $expectedIn->getTimestamp() + $graceSeconds;
+            $firstOutTimestamp = $firstOut->getTimestamp();
+
+            if (
+                $firstOutTimestamp < $windowStartsAt
+                || $firstOutTimestamp > $windowEndsAt
+            ) {
+                continue;
+            }
+
+            $outDistance = abs($firstOutTimestamp - $expectedOut->getTimestamp());
+
+            if (
+                $bestFirstOutDistance === null
+                || $outDistance < $bestFirstOutDistance
+            ) {
+                $bestFirstOutMatch = [
+                    'sequence' => $index + 1,
+                    'out' => $expectedOut,
+                    'in' => $expectedIn,
+                ];
+                $bestFirstOutDistance = $outDistance;
+            }
+
+            if (
+                $secondIn !== null
+                && (
+                    $secondIn->getTimestamp() < $windowStartsAt
+                    || $secondIn->getTimestamp() > $windowEndsAt
+                )
+            ) {
+                continue;
+            }
+
             $inDistance = $secondIn === null
                 ? $outDistance
                 : abs($secondIn->getTimestamp() - $expectedIn->getTimestamp());
@@ -80,7 +123,68 @@ class AttendanceBreakRuleMatcher
             }
         }
 
-        return $bestMatch;
+        return $bestMatch ?? $bestFirstOutMatch;
+    }
+
+    private function breakWindowGraceMinutes(): int
+    {
+        try {
+            return max(0, (int) config('attendance.break_window_grace_minutes', 45));
+        } catch (\Throwable) {
+            return 45;
+        }
+    }
+
+    public function earliestBreakOut(AttendanceSchedule $schedule): ?CarbonImmutable
+    {
+        $earliestBreak = $this->earliestBreakRule($schedule);
+
+        if ($earliestBreak !== null) {
+            return $earliestBreak['out'];
+        }
+
+        if ($schedule->breakWindowStart === null) {
+            return null;
+        }
+
+        $breakStartsAt = $schedule->expectedCheckIn
+            ->startOfDay()
+            ->setTimeFromTimeString($schedule->breakWindowStart);
+
+        return $breakStartsAt->lessThan($schedule->expectedCheckIn)
+            ? $breakStartsAt->addDay()
+            : $breakStartsAt;
+    }
+
+    /**
+     * @return array{sequence: int, out: CarbonImmutable, in: CarbonImmutable}|null
+     */
+    private function earliestBreakRule(AttendanceSchedule $schedule): ?array
+    {
+        $earliestBreak = null;
+
+        foreach (array_values($schedule->breakRules) as $index => $rule) {
+            if (! is_array($rule) || ! isset($rule['out'], $rule['in'])) {
+                continue;
+            }
+
+            $expectedOut = $this->expectedOut($schedule, $rule);
+
+            if (
+                $earliestBreak !== null
+                && ! $expectedOut->lessThan($earliestBreak['out'])
+            ) {
+                continue;
+            }
+
+            $earliestBreak = [
+                'sequence' => $index + 1,
+                'out' => $expectedOut,
+                'in' => $this->expectedIn($rule, $expectedOut),
+            ];
+        }
+
+        return $earliestBreak;
     }
 
     private function qcAgingDaySequence(

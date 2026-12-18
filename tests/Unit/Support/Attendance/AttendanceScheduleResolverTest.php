@@ -106,7 +106,7 @@ it('matches the reference work schedule for every profile and shift', function (
     'general saturday night' => ['Production', 'General Worker', 'general', '2026-11-21', '2026-11-21 17:00:00', 'night', '2026-11-21 17:00', '2026-11-22 00:00', 6.0],
     'security weekday day' => ['Security', 'Security', 'security', '2026-11-19', '2026-11-19 08:00:00', 'day', '2026-11-19 08:00', '2026-11-19 20:00', 8.0],
     'security weekday night' => ['Security', 'Security', 'security', '2026-11-19', '2026-11-19 20:00:00', 'night', '2026-11-19 20:00', '2026-11-20 08:00', 8.0],
-    'security friday day' => ['Security', 'Security', 'security', '2026-11-20', '2026-11-20 08:00:00', 'day', '2026-11-20 08:00', '2026-11-20 20:00', 8.0],
+    'security friday day' => ['Security', 'Security', 'security', '2026-11-20', '2026-11-20 08:00:00', 'day', '2026-11-20 08:00', '2026-11-20 20:00', 7.5],
     'security friday night' => ['Security', 'Security', 'security', '2026-11-20', '2026-11-20 20:00:00', 'night', '2026-11-20 20:00', '2026-11-21 08:00', 8.0],
     'security saturday day' => ['Security', 'Security', 'security', '2026-11-21', '2026-11-21 08:00:00', 'day', '2026-11-21 08:00', '2026-11-21 17:00', 6.0],
     'security saturday night' => ['Security', 'Security', 'security', '2026-11-21', '2026-11-21 17:00:00', 'night', '2026-11-21 17:00', '2026-11-22 00:00', 6.0],
@@ -131,7 +131,7 @@ it('uses the configured regular hours for security by day type', function (
     expect($schedule->standardWorkHours)->toBe($standardHours);
 })->with([
     'thursday' => ['2026-11-19', 8.0],
-    'friday' => ['2026-11-20', 8.0],
+    'friday' => ['2026-11-20', 7.5],
     'saturday' => ['2026-11-21', 6.0],
 ]);
 

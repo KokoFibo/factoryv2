@@ -388,8 +388,10 @@ test('attendance import maps two effective punches to first in and second out', 
         ->duplicate_punch_count->toBe(2)
         ->has_missing_punch->toBeFalse()
         ->requires_review->toBeFalse()
-        ->worked_hours->toBe('7.0')
-        ->comparison_notes->toContain('Dua punch karyawan dihitung sebagai first in sampai second out');
+        ->worked_hours->toBe('8.0')
+        ->comparison_notes->toContain(
+            'Karyawan bulanan: jam kerja reguler memakai maksimum jadwal; keterlambatan dan keluar cepat tidak mengurangi jam kerja.',
+        );
 });
 
 test('attendance import maps the break pair inside the configured break window', function () {
@@ -441,6 +443,79 @@ test('attendance import maps the break pair inside the configured break window',
         ->overtime_hours->toBe('1.0')
         ->has_missing_punch->toBeFalse()
         ->requires_review->toBeFalse();
+});
+
+test('attendance import chooses the break pair by the closest scheduled window', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $production = Department::factory()->create(['name' => 'Production']);
+    $generalWorker = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'nip' => 6022,
+        'nama' => 'Break Window Score Employee',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+    ]);
+    $file = UploadedFile::fake()->createWithContent(
+        'break-window-score.xlsx',
+        attendanceImportWorkbook([
+            ['User ID', 'Name', 'Department', '19'],
+            [$employee->nip, 'Break Window Score Employee', 'Production', '8:00 AM'],
+            [null, null, null, '10:50 AM'],
+            [null, null, null, '11:05 AM'],
+            [null, null, null, '1:40 PM'],
+            [null, null, null, '5:00 PM'],
+        ], '2026-11-19'),
+    );
+
+    $this->actingAs($admin)
+        ->post(route('admin.attendance.import'), [
+            'attendance_file' => $file,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->first_out->toBe('10:50:00')
+        ->second_in->toBe('11:05:00')
+        ->second_out->toBe('17:00:00')
+        ->worked_hours->toBe('8.0')
+        ->ignored_punch_count->toBe(1);
+});
+
+test('attendance import keeps a first out before the first break in the first window', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $production = Department::factory()->create(['name' => 'Production']);
+    $generalWorker = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'nip' => 6023,
+        'nama' => 'Early First Break Employee',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+    ]);
+    $file = UploadedFile::fake()->createWithContent(
+        'early-first-break.xlsx',
+        attendanceImportWorkbook([
+            ['User ID', 'Name', 'Department', '19'],
+            [$employee->nip, 'Early First Break Employee', 'Production', '8:00 AM'],
+            [null, null, null, '10:00 AM'],
+            [null, null, null, '12:00 PM'],
+            [null, null, null, '5:00 PM'],
+        ], '2026-11-19'),
+    );
+
+    $this->actingAs($admin)
+        ->post(route('admin.attendance.import'), [
+            'attendance_file' => $file,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->first_out->toBe('10:00:00')
+        ->second_in->toBe('12:00:00')
+        ->worked_hours->toBe('8.0');
 });
 
 test('attendance import maps the new production break shifts', function () {
@@ -647,14 +722,14 @@ test('attendance import keeps a midday break punch out of second out and applies
         ->first_out->toBe('12:04:00')
         ->second_in->toBeNull()
         ->second_out->toBeNull()
-        ->worked_hours->toBe('4.0')
+        ->worked_hours->toBe('8.0')
         ->late_minutes->toBe(0)
         ->late_penalty_hours->toBeNull()
         ->requires_review->toBeTrue()
         ->and($records[$lateNightEmployee->id])
         ->shift->toBe('night')
         ->status->toBe('late')
-        ->worked_hours->toBe('7.0')
+        ->worked_hours->toBe('8.0')
         ->night_shift_allowance->toBe('0.0');
 });
 
@@ -768,6 +843,86 @@ test('attendance import marks an early break out as late for day and night shift
         ->comparison_notes->toContain('Keluar istirahat 1 menit lebih awal.');
 });
 
+test('attendance import deducts one regular hour when first out precedes the first break', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $production = Department::factory()->create(['name' => 'Production']);
+    $generalWorker = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'nip' => 6024,
+        'nama' => 'Early First Out Employee',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+    $file = UploadedFile::fake()->createWithContent(
+        'early-first-out.xlsx',
+        attendanceImportWorkbook([
+            ['User ID', 'Name', 'Department', '19'],
+            [$employee->nip, 'Early First Out Employee', 'Production', '7:35 AM'],
+            [null, null, null, '10:59 AM'],
+            [null, null, null, '11:45 AM'],
+            [null, null, null, '5:00 PM'],
+        ], '2026-11-19'),
+    );
+
+    $this->actingAs($admin)
+        ->post(route('admin.attendance.import'), [
+            'attendance_file' => $file,
+        ])
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->worked_hours->toBe('7.0')
+        ->status->toBe('present')
+        ->late_minutes->toBe(0)
+        ->comparison_notes->toContain(
+            'Jam kerja reguler: maksimum 8 jam - total potongan 1 jam (first out 1 jam) = 7 jam.',
+        );
+});
+
+test('attendance import maps a late break return beyond the break grace window', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $production = Department::factory()->create(['name' => 'Production']);
+    $generalWorker = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'nip' => 6098,
+        'nama' => 'Late Break Return Employee',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+    $file = UploadedFile::fake()->createWithContent(
+        'late-break-return.xlsx',
+        attendanceImportWorkbook([
+            ['User ID', 'Name', 'Department', '23'],
+            [$employee->nip, 'Late Break Return Employee', 'Production', '8:00 AM'],
+            [null, null, null, '11:43 AM'],
+            [null, null, null, '2:04 PM'],
+            [null, null, null, '5:00 PM'],
+        ], '2026-11-23'),
+    );
+
+    $this->actingAs($admin)
+        ->post(route('admin.attendance.import'), [
+            'attendance_file' => $file,
+        ])
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->first_out->toBe('11:43:00')
+        ->second_in->toBe('14:04:00')
+        ->second_out->toBe('17:00:00')
+        ->status->toBe('late')
+        ->late_minutes->toBe(94)
+        ->worked_hours->toBe('6.0')
+        ->requires_review->toBeFalse()
+        ->comparison_notes->toContain('Terlambat masuk istirahat 94 menit.');
+});
+
 test('attendance import deducts regular work hours by full late hours', function () {
     $admin = User::factory()->create(['role' => 5]);
     $production = Department::factory()->create(['name' => 'Production']);
@@ -777,12 +932,14 @@ test('attendance import deducts regular work hours by full late hours', function
         'nama' => 'Four Minute Late',
         'department_id' => $production->id,
         'jabatan_id' => $generalWorker->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
     ]);
-    $oneHourEmployee = Karyawan::factory()->create([
+    $lateArrivalEmployee = Karyawan::factory()->create([
         'nip' => 6029,
-        'nama' => 'One Hour Four Late',
+        'nama' => 'Late Arrival Employee',
         'department_id' => $production->id,
         'jabatan_id' => $generalWorker->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
     ]);
     $file = UploadedFile::fake()->createWithContent(
         'late-work-deduction.xlsx',
@@ -792,7 +949,7 @@ test('attendance import deducts regular work hours by full late hours', function
             [null, null, null, '11:30 AM'],
             [null, null, null, '12:30 PM'],
             [null, null, null, '5:00 PM'],
-            [$oneHourEmployee->nip, 'One Hour Four Late', 'Production', '9:04 AM'],
+            [$lateArrivalEmployee->nip, 'Late Arrival Employee', 'Production', '9:53 AM'],
             [null, null, null, '11:30 AM'],
             [null, null, null, '12:30 PM'],
             [null, null, null, '5:00 PM'],
@@ -806,7 +963,7 @@ test('attendance import deducts regular work hours by full late hours', function
         ->assertRedirect();
 
     $records = AttendanceRecord::query()
-        ->whereIn('karyawan_id', [$fourMinuteEmployee->id, $oneHourEmployee->id])
+        ->whereIn('karyawan_id', [$fourMinuteEmployee->id, $lateArrivalEmployee->id])
         ->get()
         ->keyBy('karyawan_id');
 
@@ -816,8 +973,8 @@ test('attendance import deducts regular work hours by full late hours', function
         ->worked_hours->toBe('7.0')
         ->status->toBe('late');
 
-    expect($records[$oneHourEmployee->id])
-        ->late_minutes->toBe(64)
+    expect($records[$lateArrivalEmployee->id])
+        ->late_minutes->toBe(113)
         ->late_penalty_hours->toBeNull()
         ->worked_hours->toBe('6.0')
         ->status->toBe('late');
@@ -832,6 +989,7 @@ test('attendance import uses the configured attendance tolerance', function () {
         'nama' => 'Configured Tolerance',
         'department_id' => $production->id,
         'jabatan_id' => $generalWorker->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
     ]);
     AdminVisibilitySetting::factory()->create(['id' => 1]);
     app(AttendancePolicySettings::class)->updateToleranceMinutes(0);
@@ -870,6 +1028,7 @@ test('attendance import deducts holiday work hours by late penalty hours', funct
         'nama' => 'Holiday Late Employee',
         'department_id' => $production->id,
         'jabatan_id' => $generalWorker->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
     ]);
     $file = UploadedFile::fake()->createWithContent(
         'holiday-late-deduction.xlsx',
@@ -907,6 +1066,7 @@ test('attendance import applies second in return time and tolerance', function (
         'nama' => 'Late Break Return',
         'department_id' => $production->id,
         'jabatan_id' => $generalWorker->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
     ]);
     $file = UploadedFile::fake()->createWithContent(
         'late-break-return.xlsx',
@@ -1389,10 +1549,10 @@ test('monthly import rejects a two-punch break pair and any three-punch sequence
     expect($breakPair)
         ->first_out->toBe('11:30:00')
         ->second_in->toBe('13:00:00')
-        ->worked_hours->toBe('0.0')
+        ->worked_hours->toBe('8.0')
         ->requires_review->toBeTrue()
         ->and($threePunch)
-        ->worked_hours->toBe('0.0')
+        ->worked_hours->toBe('8.0')
         ->requires_review->toBeTrue()
         ->comparison_notes->toContain('Karyawan bulanan dengan tiga punch wajib review');
 });

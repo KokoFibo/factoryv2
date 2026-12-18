@@ -1603,10 +1603,11 @@ function extraColumnLabel(data, column) {
                                         Terlambat {{ data.late_minutes }}m
                                         <template v-if="data.late_penalty_hours"> · potong {{ data.late_penalty_hours }} jam</template>
                                     </Tag>
-                                    <Tag v-if="data.early_leave_minutes" severity="danger">
-                                        Pulang awal {{ data.early_leave_minutes }}m
+                                    <Tag v-if="data.early_leave_minutes" severity="info">
+                                        Keluar lebih cepat {{ data.early_leave_minutes }}m
                                     </Tag>
-                                    <span v-if="!data.late_minutes && !data.early_leave_minutes" class="text-xs text-slate-400">Dalam jadwal</span>
+                                    <Tag v-else-if="(data.late_fields || []).includes('second_out')" severity="info">Keluar lebih cepat</Tag>
+                                    <span v-if="!data.late_minutes && !data.early_leave_minutes && !(data.late_fields || []).includes('second_out')" class="text-xs text-slate-400">Dalam jadwal</span>
                                 </div>
                             </template>
                         </Column>
@@ -1810,15 +1811,15 @@ function extraColumnLabel(data, column) {
                                         <div class="rounded-xl bg-slate-50 px-2 py-2 dark:bg-slate-950/40">
                                             <p class="text-[10px] font-medium text-slate-400">Selisih</p>
                                             <p class="mt-1 text-sm font-bold text-slate-900 dark:text-white">
-                                                {{ record.late_minutes ? `${record.late_minutes}m` : record.early_leave_minutes ? `${record.early_leave_minutes}m` : "—" }}
+                                                {{ record.late_minutes ? `${record.late_minutes}m` : record.early_leave_minutes ? `Keluar lebih cepat ${record.early_leave_minutes}m` : (record.late_fields || []).includes('second_out') ? "Keluar lebih cepat" : "—" }}
                                             </p>
                                         </div>
                                     </div>
 
                                     <div class="flex flex-wrap items-center gap-1">
-                                        <Tag severity="secondary" class="attendance-compact-tag">{{ record.raw_punch_count }} raw</Tag>
-                                        <Tag v-if="record.has_missing_punch" severity="danger" icon="pi pi-exclamation-circle" class="attendance-compact-tag">Missed</Tag>
-                                        <Tag v-if="record.has_duplicate_punch" severity="secondary" icon="pi pi-copy" class="attendance-compact-tag">{{ record.duplicate_punch_count }} ganda</Tag>
+                                    <Tag severity="secondary" class="!px-2 !py-1 !text-[11px] !leading-4">{{ record.raw_punch_count }} raw</Tag>
+                                    <Tag v-if="record.has_missing_punch" severity="danger" icon="pi pi-exclamation-circle" class="!px-2 !py-1 !text-[11px] !leading-4">Missed</Tag>
+                                    <Tag v-if="record.has_duplicate_punch" severity="secondary" icon="pi pi-copy" class="!px-2 !py-1 !text-[11px] !leading-4">{{ record.duplicate_punch_count }} ganda</Tag>
                                     </div>
 
                                     <p v-if="record.review_resolved_at && !record.requires_review" class="text-[11px] leading-5 text-emerald-700 dark:text-emerald-300">
@@ -1827,7 +1828,7 @@ function extraColumnLabel(data, column) {
 
                                     <div class="flex items-center justify-between gap-2">
                                         <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">Metode penggajian</span>
-                                        <Tag :severity="record.payroll_method === 'hourly' ? 'info' : record.payroll_method === 'monthly' ? 'success' : 'secondary'">
+                                        <Tag :severity="record.payroll_method === 'hourly' ? 'info' : record.payroll_method === 'monthly' ? 'success' : 'secondary'" class="!px-2 !py-1 !text-[11px] !leading-4">
                                             {{ record.payroll_method_label || "-" }}
                                         </Tag>
                                     </div>
@@ -2150,10 +2151,11 @@ function extraColumnLabel(data, column) {
                                         Terlambat {{ data.late_minutes }}m
                                         <template v-if="data.late_penalty_hours"> · potong {{ data.late_penalty_hours }} jam</template>
                                     </Tag>
-                                    <Tag v-if="data.early_leave_minutes" severity="danger" class="!px-2 !py-1 !text-[11px] !leading-4">
-                                        Pulang awal {{ data.early_leave_minutes }}m
+                                    <Tag v-if="data.early_leave_minutes" severity="info" class="!px-2 !py-1 !text-[11px] !leading-4">
+                                        Keluar lebih cepat {{ data.early_leave_minutes }}m
                                     </Tag>
-                                    <span v-if="!data.late_minutes && !data.early_leave_minutes" class="text-xs text-slate-400">Dalam jadwal</span>
+                                    <Tag v-else-if="(data.late_fields || []).includes('second_out')" severity="info" class="!px-2 !py-1 !text-[11px] !leading-4">Keluar lebih cepat</Tag>
+                                    <span v-if="!data.late_minutes && !data.early_leave_minutes && !(data.late_fields || []).includes('second_out')" class="text-xs text-slate-400">Dalam jadwal</span>
                                 </div>
                             </template>
                         </Column>

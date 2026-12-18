@@ -167,6 +167,16 @@ class AttendanceScheduleResolver
             $specialSchedule?->overtime_ends_at ?? $regularSchedule?->overtime_ends_at,
             $expectedOvertimeStart ?? $expectedCheckOut,
         );
+        $earlyCheckoutCutoffConfig = data_get(
+            $profileConfig,
+            "early_checkout_cutoffs.{$shift}",
+        );
+        $earlyCheckoutCutoff = is_array($earlyCheckoutCutoffConfig)
+            && isset($earlyCheckoutCutoffConfig['time'])
+                ? $attendanceDate
+                    ->addDays((int) ($earlyCheckoutCutoffConfig['day_offset'] ?? 0))
+                    ->setTimeFromTimeString((string) $earlyCheckoutCutoffConfig['time'])
+                : null;
 
         return new AttendanceSchedule(
             profile: $profile,
@@ -197,6 +207,7 @@ class AttendanceScheduleResolver
             )
                 ? (int) $specialSchedule->expected_punch_count
                 : null,
+            earlyCheckoutCutoff: $earlyCheckoutCutoff,
         );
     }
 
