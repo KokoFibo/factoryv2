@@ -48,13 +48,8 @@ class AttendanceLatenessCalculator
             ];
         }
 
-        $checkoutLatenessBoundary = $schedule->expectedCheckOut;
-
-        if ($schedule->profile === 'qc_aging' && ! $schedule->expectedCheckIn->isSaturday()) {
-            $checkoutLatenessBoundary = $schedule->shift === 'night'
-                ? $schedule->expectedCheckOut->startOfDay()->setTime(4, 0)
-                : $schedule->expectedCheckIn->startOfDay()->setTime(16, 0);
-        }
+        $checkoutLatenessBoundary = $this->timeCalculator
+            ->checkoutLatenessBoundary($schedule);
 
         $toleranceMinutes = $this->policySettings->toleranceMinutes();
         $firstInMinutes = $this->toleratedLateMinutes(
@@ -62,30 +57,26 @@ class AttendanceLatenessCalculator
             $firstIn,
             $toleranceMinutes,
         );
-        $firstOutEarlyMinutes = $this->outEarlyMinutes($schedule, $firstOut);
+        $firstOutEarlyMinutes = 0;
+        $secondInMinutes = 0;
         $matchedBreak = $this->timeCalculator->matchingBreakRule(
             $schedule,
             $firstOut,
             $secondIn,
         );
-        $expectedBreakReturn = $matchedBreak['in']
-            ?? $this->timeCalculator->expectedBreakReturnTime(
-                $schedule,
-                $firstOut,
-            );
-        $firstOutEarlyMinutes = $matchedBreak === null
-            ? $firstOutEarlyMinutes
-            : max(
+
+        if ($matchedBreak !== null) {
+            $firstOutEarlyMinutes = max(
                 0,
-                (int) round(
-                    ($matchedBreak['out']->getTimestamp() - $firstOut->getTimestamp()) / 60,
-                ),
+                (int) round(($matchedBreak['out']->getTimestamp() - $firstOut->getTimestamp()) / 60),
             );
-        $secondInMinutes = $this->toleratedLateMinutes(
-            $expectedBreakReturn,
-            $secondIn,
-            $toleranceMinutes,
-        );
+            $secondInMinutes = $this->toleratedLateMinutes(
+                $matchedBreak['in'],
+                $secondIn,
+                $toleranceMinutes,
+            );
+        }
+
         $secondOutEarlyMinutes = $schedule->profile === 'security'
             ? 0
             : $this->checkoutEarlyMinutes(
@@ -98,6 +89,14 @@ class AttendanceLatenessCalculator
             + $secondOutEarlyMinutes;
         $arrivalLateMinutes = $firstInMinutes + $secondInMinutes;
         $notes = [];
+
+        if (
+            $matchedBreak === null
+            && ($firstOut !== null || $secondIn !== null)
+            && $schedule->breakRules !== []
+        ) {
+            $notes[] = 'Jendela istirahat tidak cocok dengan pedoman jadwal.';
+        }
 
         if ($firstInMinutes > 0) {
             $notes[] = "Terlambat masuk {$firstInMinutes} menit.";
@@ -144,24 +143,6 @@ class AttendanceLatenessCalculator
         );
 
         return $lateMinutes > $toleranceMinutes ? $lateMinutes : 0;
-    }
-
-    private function outEarlyMinutes(
-        AttendanceSchedule $schedule,
-        ?CarbonImmutable $firstOut,
-    ): int {
-        if ($firstOut === null || $schedule->breakWindowStart === null) {
-            return 0;
-        }
-
-        $breakStartsAt = $schedule->expectedCheckIn
-            ->startOfDay()
-            ->setTimeFromTimeString($schedule->breakWindowStart);
-
-        return max(
-            0,
-            (int) round(($breakStartsAt->getTimestamp() - $firstOut->getTimestamp()) / 60),
-        );
     }
 
     private function checkoutEarlyMinutes(

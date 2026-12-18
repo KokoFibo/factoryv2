@@ -77,7 +77,7 @@ return [
                     'night' => ['check_in' => '20:00', 'check_out' => '08:00', 'check_out_day_offset' => 1, 'standard_hours' => 8, 'break_rules' => []],
                 ],
                 'friday' => [
-                    'day' => ['check_in' => '08:00', 'check_out' => '20:00', 'check_out_day_offset' => 0, 'standard_hours' => 8, 'break_rules' => []],
+                    'day' => ['check_in' => '08:00', 'check_out' => '20:00', 'check_out_day_offset' => 0, 'standard_hours' => 7.5, 'break_rules' => []],
                     'night' => ['check_in' => '20:00', 'check_out' => '08:00', 'check_out_day_offset' => 1, 'standard_hours' => 8, 'break_rules' => []],
                 ],
                 'saturday' => [
@@ -89,6 +89,10 @@ return [
         'qc_aging' => [
             'label' => 'QC Aging',
             'expected_punch_count' => 4,
+            'early_checkout_cutoffs' => [
+                'day' => ['time' => '16:00', 'day_offset' => 0],
+                'night' => ['time' => '23:00', 'day_offset' => 0],
+            ],
             'days' => [
                 'sunday_thursday' => [
                     'day' => ['check_in' => '08:00', 'check_out' => '17:00', 'check_out_day_offset' => 0, 'standard_hours' => 8, 'break_window' => ['11:00', '13:00'], 'break_rules' => $qcDayBreakRules],

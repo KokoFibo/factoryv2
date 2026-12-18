@@ -111,11 +111,8 @@ class AttendanceImportService
                 $slotPunches['second_out']['punched_at'] ?? null,
                 $timeSummary['is_half_day'] || $timeSummary['is_two_punch_break_exit'],
             );
-            $usesNewEmployeePolicy = ! in_array(
-                $schedule->profile,
-                ['security', 'qc_aging'],
-                true,
-            );
+            $usesNewEmployeePolicy = $this->policySettings->isMonthlyEmployee($karyawan)
+                || ! in_array($schedule->profile, ['security'], true);
             $lateMinutes = $usesNewEmployeePolicy
                 ? $lateness['arrival_late_minutes']
                 : $lateness['total_minutes'];
@@ -145,6 +142,7 @@ class AttendanceImportService
                 $schedule,
             );
             $checkOutDifference = $this->minuteDifference($schedule->expectedCheckOut, $lastPunch);
+            $earlyLeaveCutoff = $schedule->earlyCheckoutCutoff ?? $schedule->expectedCheckOut;
             $earlyLeaveMinutes = $schedule->profile !== 'security'
                 && (
                     $usesNewEmployeePolicy
@@ -153,19 +151,11 @@ class AttendanceImportService
                 )
                 && ! $timeSummary['is_half_day']
                 && ! $hasMissingPunch
-                ? max(0, -$checkOutDifference)
+                ? max(0, (int) round(
+                    ($earlyLeaveCutoff->getTimestamp() - $lastPunch->getTimestamp()) / 60,
+                ))
                 : 0;
             $latePenaltyHours = null;
-
-            if (! $usesNewEmployeePolicy) {
-                $latePenaltyHours = $lateness['penalty_hours'] > 0
-                    ? $lateness['penalty_hours']
-                    : null;
-                $timeSummary = $this->timeCalculator->deductWorkHours(
-                    $timeSummary,
-                    $lateness['penalty_hours'],
-                );
-            }
             $existingRecord = $existingRecords->get($karyawan->id);
             $preservedReview = ($existingRecord?->requires_review ?? false)
                 && ! $hasMissingPunch
@@ -638,13 +628,21 @@ class AttendanceImportService
         }
 
         $breakCandidates = [];
+        $breakMatcher = new AttendanceBreakRuleMatcher;
+        $earliestBreakOut = $breakMatcher->earliestBreakOut($schedule);
 
         foreach (array_slice($punches, 1, null, true) as $index => $punch) {
-            if (! $this->isWithinBreakWindow(
-                $punch['punched_at'],
-                $schedule->breakWindowStart,
-                $schedule->breakWindowEnd,
-            )) {
+            $beforeFirstBreak = $earliestBreakOut !== null
+                && $punch['punched_at']->lessThan($earliestBreakOut);
+
+            if (
+                ! $beforeFirstBreak
+                && ! $this->isWithinBreakWindow(
+                    $punch['punched_at'],
+                    $schedule->breakWindowStart,
+                    $schedule->breakWindowEnd,
+                )
+            ) {
                 continue;
             }
 
@@ -656,29 +654,111 @@ class AttendanceImportService
 
         $breakCandidates = array_values($breakCandidates);
 
-        if (count($breakCandidates) < 2) {
+        if ($breakCandidates === []) {
             return null;
         }
 
         $bestPair = null;
+        $bestScore = null;
 
-        for ($index = 1; $index < count($breakCandidates); $index++) {
-            $previous = $breakCandidates[$index - 1];
-            $current = $breakCandidates[$index];
-            $gapMinutes = (int) round(
-                ($current['punched_at']->getTimestamp() - $previous['punched_at']->getTimestamp()) / 60,
-            );
+        for ($firstIndex = 0; $firstIndex < count($breakCandidates) - 1; $firstIndex++) {
+            for ($secondIndex = $firstIndex + 1; $secondIndex < count($breakCandidates); $secondIndex++) {
+                $first = $breakCandidates[$firstIndex];
+                $second = $breakCandidates[$secondIndex];
+                $gapMinutes = (int) round(
+                    ($second['punched_at']->getTimestamp() - $first['punched_at']->getTimestamp()) / 60,
+                );
 
-            if ($gapMinutes < 5) {
-                continue;
+                if ($gapMinutes < 5) {
+                    continue;
+                }
+
+                $matchedBreak = $breakMatcher->match(
+                    $schedule,
+                    $first['punched_at'],
+                    $second['punched_at'],
+                );
+
+                if ($matchedBreak === null) {
+                    continue;
+                }
+
+                $score = abs(
+                    $first['punched_at']->getTimestamp() - $matchedBreak['out']->getTimestamp(),
+                ) + abs(
+                    $second['punched_at']->getTimestamp() - $matchedBreak['in']->getTimestamp(),
+                );
+
+                if (
+                    $bestPair === null
+                    || $score < $bestScore
+                    || ($score === $bestScore && $gapMinutes > $bestPair['gap_minutes'])
+                ) {
+                    $bestPair = [
+                        'first_out' => $first,
+                        'second_in' => $second,
+                        'gap_minutes' => $gapMinutes,
+                    ];
+                    $bestScore = $score;
+                }
             }
+        }
 
-            if ($bestPair === null || $gapMinutes >= $bestPair['gap_minutes']) {
-                $bestPair = [
-                    'first_out' => $previous,
-                    'second_in' => $current,
-                    'gap_minutes' => $gapMinutes,
-                ];
+        if ($bestPair === null) {
+            foreach ($breakCandidates as $first) {
+                $laterPunches = array_slice(
+                    $punches,
+                    $first['index'] + 1,
+                    null,
+                    true,
+                );
+
+                foreach ($laterPunches as $secondIndex => $second) {
+                    if ($second['punched_at']->greaterThanOrEqualTo($schedule->expectedCheckOut)) {
+                        continue;
+                    }
+
+                    $gapMinutes = (int) round(
+                        ($second['punched_at']->getTimestamp() - $first['punched_at']->getTimestamp()) / 60,
+                    );
+
+                    if ($gapMinutes < 5) {
+                        continue;
+                    }
+
+                    $matchedBreak = $breakMatcher->match(
+                        $schedule,
+                        $first['punched_at'],
+                        $second['punched_at'],
+                    );
+
+                    if ($matchedBreak === null) {
+                        continue;
+                    }
+
+                    $secondCandidate = [
+                        'index' => $secondIndex,
+                        'punched_at' => $second['punched_at'],
+                    ];
+                    $score = abs(
+                        $first['punched_at']->getTimestamp() - $matchedBreak['out']->getTimestamp(),
+                    ) + abs(
+                        $second['punched_at']->getTimestamp() - $matchedBreak['in']->getTimestamp(),
+                    );
+
+                    if (
+                        $bestPair === null
+                        || $score < $bestScore
+                        || ($score === $bestScore && $gapMinutes > $bestPair['gap_minutes'])
+                    ) {
+                        $bestPair = [
+                            'first_out' => $first,
+                            'second_in' => $secondCandidate,
+                            'gap_minutes' => $gapMinutes,
+                        ];
+                        $bestScore = $score;
+                    }
+                }
             }
         }
 

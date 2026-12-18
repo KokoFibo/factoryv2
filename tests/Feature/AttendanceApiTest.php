@@ -53,6 +53,7 @@ test('attendance clock uses the schedule and official work segments', function (
         'company_id' => $company->id,
         'nip' => 9002,
         'nama' => 'Scheduled Clock Employee',
+        'metode_penggajian' => 'hourly',
     ]);
     $path = '/api/v1/presensi/11111111-1111-4111-8111-111111111111/attendance/clock';
 
@@ -79,7 +80,7 @@ test('attendance clock uses the schedule and official work segments', function (
 
     expect($record)
         ->first_in->toBe('06:52:00')
-        ->worked_hours->toBe('6.0')
+        ->worked_hours->toBe('5.5')
         ->overtime_hours->toBe('0.0')
         ->status->toBe('present')
         ->requires_review->toBeFalse();
@@ -114,7 +115,7 @@ test('monthly attendance clock accepts first in directly followed by second out'
     expect($employee->attendanceRecords()->firstOrFail())
         ->first_in->toBe('06:52:00')
         ->second_out->toBe('15:30:00')
-        ->worked_hours->toBe('6.0')
+        ->worked_hours->toBe('7.5')
         ->requires_review->toBeFalse();
 });
 

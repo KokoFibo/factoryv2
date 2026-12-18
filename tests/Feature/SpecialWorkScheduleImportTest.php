@@ -28,7 +28,13 @@ test('schedule guide workbook returns downloadable workbook content', function (
     $hasRegularSheet = $archive->locateName('xl/worksheets/sheet2.xml') !== false;
     $hasRamadanSheet = $archive->locateName('xl/worksheets/sheet3.xml') !== false;
     $hasRulesSheet = $archive->locateName('xl/worksheets/sheet4.xml') !== false;
+    $scheduleSheetXml = (string) $archive->getFromName('xl/worksheets/sheet1.xml');
     $ramadanSheetXml = (string) $archive->getFromName('xl/worksheets/sheet3.xml');
+    $rulesSheetXml = (string) $archive->getFromName('xl/worksheets/sheet4.xml');
+    $sharedStringsXml = $archive->locateName('xl/sharedStrings.xml') !== false
+        ? (string) $archive->getFromName('xl/sharedStrings.xml')
+        : '';
+    $workbookText = $scheduleSheetXml."\n".$rulesSheetXml."\n".$sharedStringsXml;
     $archive->close();
     $regularRows = app(SpecialWorkScheduleWorkbookReader::class)
         ->read($path, 'Jadwal Reguler');
@@ -43,6 +49,20 @@ test('schedule guide workbook returns downloadable workbook content', function (
         ->and($hasRegularSheet)->toBeTrue()
         ->and($hasRamadanSheet)->toBeTrue()
         ->and($hasRulesSheet)->toBeTrue()
+        ->and($scheduleSheetXml)->toContain(
+            'sqref="D36:D68"',
+            'sqref="E36:E68"',
+            'sqref="F36:F68"',
+            'sqref="I36:I68"',
+        )
+        ->and($workbookText)->toContain(
+            '4. SECOND OUT KHUSUS QC AGING (MINGGU – JUMAT)',
+            'Shift pagi: 16:00 – 16:59 dan 17:00 –',
+            'Shift malam: 04:00 – 04:59 dan 05:00 –',
+            '8. KETENTUAN SECOND OUT QC AGING (MINGGU – JUMAT)',
+            '16:00 – 16:59 dan 17:00 –',
+            '04:00 – 04:59 dan 05:00 –',
+        )
         ->and($ramadanSheetXml)->toContain(
             'Nama Periode',
             'Tanggal Mulai',
@@ -79,7 +99,11 @@ test('attendance page renders schedule rules and stored special schedules', func
             ->has('scheduleGuide.profiles', 3)
             ->has('scheduleGuide.requirements', 7)
             ->where('scheduleGuide.requirements.0.title', 'Jadwal reguler dan shift istirahat')
-            ->where('scheduleGuide.requirements.1.items.5.value', 'Jam kerja sementara')
+            ->where('scheduleGuide.requirements.1.items.5.value', 'Setelah jam reguler')
+            ->where('scheduleGuide.requirements.2.items.5.title', 'Second out QC Aging (Minggu-Jumat)')
+            ->where('scheduleGuide.requirements.2.items.5.value', 'Pagi 16:00 - 16:59 dan 17:00 -; Malam 04:00 - 04:59 dan 05:00 -')
+            ->where('scheduleGuide.requirements.2.items.2.value', 'Ke atas per slot')
+            ->where('scheduleGuide.requirements.3.items.1.value', 'Maksimal jadwal tetap')
             ->where('scheduleGuide.requirements.5.title', 'Shift malam, Minggu, dan hari libur nasional')
             ->where('scheduleGuide.profiles.0.key', 'general')
             ->has('scheduleGuide.profiles.0.days', 3)
@@ -87,10 +111,20 @@ test('attendance page renders schedule rules and stored special schedules', func
             ->where('scheduleGuide.profiles.0.days.0.shifts.0.time', '08:00 - 17:00')
             ->where('scheduleGuide.profiles.0.days.0.shifts.0.standard_hours', 8)
             ->where('scheduleGuide.profiles.0.days.0.shifts.1.break', 'Istirahat 1: 23:00 - 00:00; Istirahat 2: 23:30 - 00:30; Istirahat 3: 00:00 - 01:00')
-            ->has('scheduleGuide.profiles.1.days', 2)
-            ->where('scheduleGuide.profiles.1.days.0.label', 'Minggu - Jumat')
+            ->has('scheduleGuide.profiles.1.days', 3)
+            ->where('scheduleGuide.profiles.1.days.0.label', 'Minggu - Kamis')
             ->where('scheduleGuide.profiles.1.days.0.shifts.0.break', 'Tidak ada istirahat')
+            ->where('scheduleGuide.profiles.1.days.0.shifts.0.standard_hours', 8)
+            ->where('scheduleGuide.profiles.1.days.1.label', 'Jumat')
+            ->where('scheduleGuide.profiles.1.days.1.shifts.0.standard_hours', 7.5)
+            ->where('scheduleGuide.profiles.1.days.1.shifts.1.standard_hours', 8)
+            ->where('scheduleGuide.profiles.1.days.2.label', 'Sabtu')
+            ->where('scheduleGuide.profiles.1.days.2.shifts.0.standard_hours', 6)
             ->where('scheduleGuide.profiles.2.days.2.shifts.1.time', '20:00 - 03:00 (+1 hari)')
+            ->where('scheduleGuide.profiles.2.days.1.shifts.0.standard_hours', 7.5)
+            ->where('scheduleGuide.profiles.2.days.1.shifts.0.break', 'Istirahat 1: 10:00 - 11:30; Istirahat 2: 11:30 - 13:00')
+            ->where('scheduleGuide.profiles.2.days.1.shifts.1.standard_hours', 8)
+            ->where('scheduleGuide.profiles.2.days.1.shifts.1.break', 'Istirahat 1: 23:00 - 00:00; Istirahat 2: 00:00 - 01:00')
             ->where('scheduleGuide.downloadAvailable', true));
 });
 

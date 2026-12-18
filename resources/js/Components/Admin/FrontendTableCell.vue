@@ -89,9 +89,9 @@ function attendanceStatusSeverity(status) {
             </p>
         </div>
         <div v-else-if="column.key === 'punch'" class="flex flex-wrap gap-1">
-            <Tag severity="secondary">{{ data.raw_punch_count || 0 }} raw</Tag>
-            <Tag v-if="data.effective_punch_count" severity="info">{{ data.effective_punch_count }} efektif</Tag>
-            <Tag v-if="data.has_missing_punch" severity="danger">Missed</Tag>
+            <Tag severity="secondary" class="!px-2 !py-0.5 !text-xs !leading-4">{{ data.raw_punch_count || 0 }} raw</Tag>
+            <Tag v-if="data.effective_punch_count" severity="info" class="!px-2 !py-0.5 !text-xs !leading-4">{{ data.effective_punch_count }} efektif</Tag>
+            <Tag v-if="data.has_missing_punch" severity="danger" class="!px-2 !py-0.5 !text-xs !leading-4">Missed</Tag>
         </div>
         <div v-else-if="column.key === 'review'">
             <p class="font-semibold">{{ data.monthly_review_count || 0 }} kali</p>
@@ -99,12 +99,14 @@ function attendanceStatusSeverity(status) {
         </div>
         <div v-else-if="column.key === 'difference'" class="space-y-1">
             <Tag v-if="data.late_minutes" severity="info" class="!px-2 !py-0.5 !text-xs !leading-4">Terlambat {{ data.late_minutes }}m</Tag>
-            <Tag v-if="data.early_leave_minutes" severity="danger" class="!px-2 !py-0.5 !text-xs !leading-4">Pulang awal {{ data.early_leave_minutes }}m</Tag>
-            <span v-if="!data.late_minutes && !data.early_leave_minutes" class="text-xs text-slate-400">Dalam jadwal</span>
+            <Tag v-if="data.early_leave_minutes" severity="info" class="!px-2 !py-0.5 !text-xs !leading-4">Keluar lebih cepat {{ data.early_leave_minutes }}m</Tag>
+            <Tag v-else-if="(data.late_fields || []).includes('second_out')" severity="info" class="!px-2 !py-0.5 !text-xs !leading-4">Keluar lebih cepat</Tag>
+            <span v-if="!data.late_minutes && !data.early_leave_minutes && !(data.late_fields || []).includes('second_out')" class="text-xs text-slate-400">Dalam jadwal</span>
         </div>
         <Tag
             v-else-if="column.key === 'payroll_method'"
             :severity="data.payroll_method === 'hourly' ? 'info' : data.payroll_method === 'monthly' ? 'success' : 'secondary'"
+            class="!px-2 !py-0.5 !text-xs !leading-4"
         >
             {{ data.payroll_method_label || "-" }}
         </Tag>

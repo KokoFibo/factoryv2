@@ -1194,13 +1194,8 @@ class AttendanceController extends Controller
      */
     private function latePunchFields(AttendanceRecord $record): array
     {
-        if ($record->late_minutes <= 0) {
-            return [];
-        }
-
         $notes = (string) $record->comparison_notes;
         $fields = [];
-        $usesNewEmployeePolicy = str_contains($notes, 'Perhitungan aktual:');
         $firstInMinutes = $this->timeInMinutes($record->first_in);
         $expectedCheckInMinutes = $this->timeInMinutes($record->expected_check_in);
         $toleranceMinutes = $this->attendancePolicySettings->toleranceMinutes();
@@ -1216,10 +1211,8 @@ class AttendanceController extends Controller
             $fields[] = 'first_in';
         }
 
-        if (! $usesNewEmployeePolicy) {
-            if (str_contains($notes, 'Keluar istirahat') && str_contains($notes, 'lebih awal')) {
-                $fields[] = 'first_out';
-            }
+        if (preg_match('/Keluar istirahat \d+ menit lebih awal\./iu', $notes) === 1) {
+            $fields[] = 'first_out';
         }
 
         if (
@@ -1229,13 +1222,43 @@ class AttendanceController extends Controller
             $fields[] = 'second_in';
         }
 
-        if (! $usesNewEmployeePolicy) {
-            if (str_contains($notes, 'Checkout') && str_contains($notes, 'lebih awal')) {
-                $fields[] = 'second_out';
-            }
+        if (
+            preg_match('/Checkout \d+ menit lebih awal\./iu', $notes) === 1
+            || $this->secondOutIsEarly($record)
+        ) {
+            $fields[] = 'second_out';
         }
 
         return array_values(array_unique($fields));
+    }
+
+    private function secondOutIsEarly(AttendanceRecord $record): bool
+    {
+        $actualOut = $this->timeInMinutes($record->second_out);
+
+        if ($actualOut === null) {
+            return false;
+        }
+
+        $actualOffsetMinutes = ((int) ($record->second_out_day_offset ?? 0)) * 1440;
+        $actualMinutes = $actualOut + $actualOffsetMinutes;
+
+        if ($record->schedule_profile === 'qc_aging') {
+            $cutoffMinutes = $record->shift === 'night' ? 23 * 60 : 16 * 60;
+
+            return $actualMinutes < $cutoffMinutes;
+        }
+
+        $expectedOut = $this->timeInMinutes($record->expected_check_out);
+
+        if ($expectedOut === null) {
+            return false;
+        }
+
+        $expectedOffsetMinutes = $record->shift === 'night' ? 1440 : 0;
+
+        return $actualMinutes
+            < ($expectedOut + $expectedOffsetMinutes);
     }
 
     private function timeInMinutes(?string $time): ?int

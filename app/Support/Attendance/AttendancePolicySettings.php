@@ -61,14 +61,14 @@ class AttendancePolicySettings
 
     public function minimumPunchCount(Karyawan $employee, AttendanceSchedule $schedule): int
     {
+        if ($this->isMonthlyEmployee($employee)) {
+            return 2;
+        }
+
         if (in_array($schedule->profile, ['security', 'qc_aging'], true)) {
             return $schedule->expectedPunchCount > 0
                 ? $schedule->expectedPunchCount
                 : ($schedule->profile === 'security' ? 2 : 4);
-        }
-
-        if ($this->isMonthlyEmployee($employee)) {
-            return 2;
         }
 
         return $schedule->punchRequirementOverride

@@ -256,12 +256,12 @@ class AttendanceScheduleGuideData
                     [
                         'title' => 'Komponen keterlambatan',
                         'value' => 'Empat pemeriksaan',
-                        'description' => 'Sistem menjumlahkan keterlambatan masuk, keluar istirahat lebih awal, kembali istirahat terlambat, dan pulang lebih awal untuk profile yang berlaku.',
+                        'description' => 'Sistem menghitung durasi first in terlambat, first out lebih awal, second in terlambat, dan second out lebih awal untuk Produksi/Umum serta QC Aging non-Monthly.',
                     ],
                     [
                         'title' => 'Pembulatan denda',
-                        'value' => 'Ke atas per jam',
-                        'description' => 'Total menit keterlambatan dibulatkan ke atas menjadi jam penuh. Contoh 61 menit dipotong 2 jam dari jam kerja.',
+                        'value' => 'Ke atas per slot',
+                        'description' => 'Setiap selisih slot dibulatkan ke atas ke jam penuh, lalu dijumlahkan. Contoh first in 09:53 pada jadwal 08:00 terlambat 1 jam 53 menit menjadi 2 jam; jam kerja 8 - 2 = 6 jam.',
                     ],
                     [
                         'title' => 'Setengah hari',
@@ -274,9 +274,9 @@ class AttendanceScheduleGuideData
                         'description' => 'Second out pada QC Aging Minggu-Jumat wajib tersedia. Jika kosong, record tetap disimpan sebagai review dan tidak boleh dianggap selesai.',
                     ],
                     [
-                        'title' => 'QC Aging checkout',
-                        'value' => '16:00 / 04:00',
-                        'description' => 'Batas checkout QC Aging Minggu-Jumat adalah 16:00 untuk shift pagi dan 04:00 untuk shift malam. Checkout 15:59 hanya 1 menit lebih awal sehingga penaltinya 1 jam.',
+                        'title' => 'Second out QC Aging (Minggu-Jumat)',
+                        'value' => 'Pagi 16:00 - 16:59 dan 17:00 -; Malam 04:00 - 04:59 dan 05:00 -',
+                        'description' => 'Khusus QC Aging. Shift pagi: second out 16:00 - 16:59 masuk kelompok 1 atau mulai 17:00 masuk kelompok 2. Shift malam: second out 04:00 - 04:59 masuk kelompok 1 atau mulai 05:00 masuk kelompok 2.',
                     ],
                     [
                         'title' => 'Security pulang lebih awal',
@@ -290,13 +290,13 @@ class AttendanceScheduleGuideData
                 'items' => [
                     [
                         'title' => 'Produksi / Umum',
-                        'value' => 'Batas maksimal jadwal',
-                        'description' => 'Jam kerja reguler memakai batas maksimal jadwal sebelum dikurangi jam penalti keterlambatan.',
+                        'value' => 'Maksimal - durasi potongan',
+                        'description' => 'Jam kerja reguler memakai batas maksimal jadwal, lalu dikurangi total durasi keterlambatan dan keluar cepat yang sudah dibulatkan ke atas per slot.',
                     ],
                     [
                         'title' => 'Security',
-                        'value' => 'Batas maksimal shift',
-                        'description' => 'Jam kerja reguler mengikuti batas maksimal shift setelah checkout tersedia. Kelebihan setelah jam pulang dihitung lembur.',
+                        'value' => 'Maksimal jadwal tetap',
+                        'description' => 'Jam kerja reguler selalu memakai batas maksimal jadwal, termasuk Security Jumat shift pagi 7,5 jam. Keterlambatan dan keluar cepat tidak mengurangi jam kerja reguler. Kelebihan setelah jam pulang dihitung lembur.',
                     ],
                     [
                         'title' => 'QC Aging kelompok 1',
@@ -305,8 +305,8 @@ class AttendanceScheduleGuideData
                     ],
                     [
                         'title' => 'QC Aging selain kondisi khusus',
-                        'value' => 'Batas maksimal jadwal',
-                        'description' => 'Jam kerja reguler mengikuti standar jadwal. Overtime dihitung terpisah sesuai aturan QC Aging.',
+                        'value' => 'Maksimal - durasi potongan',
+                        'description' => 'Jam kerja reguler mengikuti maksimum jadwal dan dikurangi durasi keterlambatan atau keluar cepat yang dibulatkan ke atas per slot. Overtime dihitung terpisah sesuai aturan QC Aging.',
                     ],
                     [
                         'title' => 'Kurang dari 4 punch',
@@ -523,15 +523,20 @@ class AttendanceScheduleGuideData
         }
 
         if ($profile === 'qc_aging') {
+            $checkoutCutoff = (string) config(
+                "attendance.profiles.qc_aging.early_checkout_cutoffs.{$shift}.time",
+                $shift === 'day' ? '16:00' : '23:00',
+            );
+
             if ($dayType === 'saturday') {
                 return $shift === 'day'
-                    ? '08:00-15:00. Second out setelah 15:00 dihitung lembur. Pasangan OT dihitung terpisah dan jeda antar segmen tidak dihitung.'
-                    : '20:00-03:00. Second out setelah 03:00 dihitung lembur. Pasangan OT dihitung terpisah dan jeda antar segmen tidak dihitung. Bonus malam tidak berlaku jika pulang sebelum 03:00.';
+                    ? '08:00-15:00. Second out setelah 15:00 dihitung lembur. Pasangan OT dihitung terpisah.'
+                    : '20:00-03:00. Second out setelah 03:00 dihitung lembur. Pasangan OT dihitung terpisah. Bonus malam tidak berlaku jika pulang sebelum 03:00.';
             }
 
             return $shift === 'day'
-                ? '08:00-17:00. OT dihitung dari overtime in. Second out sebelum 17:00 dihitung kerja 7 jam; OT dapat mensubsidi maksimal 1 jam kerja. Mulai 17:00 dihitung normal.'
-                : '20:00-05:00. Second out sebelum 05:00 dihitung kerja 7 jam; OT dapat mensubsidi maksimal 1 jam kerja. Mulai 05:00 dihitung normal. OT in dibulatkan ke slot 30 menit berikutnya. Bonus malam tidak diberikan jika terlambat atau pulang sebelum 05:00.';
+                ? "08:00-17:00, maksimum 7,5 jam. Second out Minggu-Jumat: 16:00-16:59 memakai kelompok 1 atau mulai 17:00 dihitung normal. Kelompok 1 memakai reguler maksimum - 1 jam, ditambah subsidi maksimal 1 jam dari lembur. Checkout sebelum {$checkoutCutoff} dikurangi lagi 1 jam untuk setiap kelipatan keterlambatan checkout, tetapi subsidi tetap diberikan."
+                : "20:00-05:00, maksimum 8 jam. Second out Minggu-Jumat: 04:00-04:59 memakai kelompok 1 atau mulai 05:00 dihitung normal. Kelompok 1 memakai reguler maksimum - 1 jam, ditambah subsidi maksimal 1 jam dari lembur. Checkout sebelum {$checkoutCutoff} pada tanggal mulai shift dikurangi lagi 1 jam untuk setiap kelipatan keterlambatan checkout, tetapi subsidi tetap diberikan. Bonus malam tidak diberikan jika terlambat atau checkout sebelum jadwal pulang.";
         }
 
         return 'Lembur dihitung setelah jam pulang.';

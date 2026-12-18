@@ -57,5 +57,9 @@ test('attendance schedule guide workbook contains the QC aging rules', function 
         ->toContain('menghasilkan 6 jam kerja dan 4 jam lembur')
         ->toContain('Jeda 17:02-17:56 tidak dihitung')
         ->toContain('Pasangan overtime in sampai overtime out dihitung terpisah')
+        ->toContain('Jumat pagi 7,5 jam')
+        ->toContain('Setiap selisih slot dibulatkan ke atas ke jam penuh')
+        ->toContain('selisih 1 jam 53 menit menjadi 2 jam')
+        ->toContain('Minggu-Kamis 8 jam; Jumat pagi 7,5 jam; Jumat malam 8 jam; Sabtu 6 jam')
         ->not->toContain('Keterlambatan sampai 3 menit');
 });

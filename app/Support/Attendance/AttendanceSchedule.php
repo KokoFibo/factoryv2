@@ -31,6 +31,7 @@ final readonly class AttendanceSchedule
         public ?CarbonImmutable $expectedOvertimeStart = null,
         public ?CarbonImmutable $expectedOvertimeEnd = null,
         public ?int $punchRequirementOverride = null,
+        public ?CarbonImmutable $earlyCheckoutCutoff = null,
     ) {}
 
     public function shiftLabel(): string

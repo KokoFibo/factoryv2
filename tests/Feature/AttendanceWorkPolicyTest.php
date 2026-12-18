@@ -46,7 +46,7 @@ function attendancePolicyPayload(
     ];
 }
 
-test('hourly OS employee work hours use actual work segments without the break', function () {
+test('hourly OS Friday work subtracts each rounded late and early slot', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
 
@@ -64,13 +64,549 @@ test('hourly OS employee work hours use actual work segments without the break',
     $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
 
     expect($record)
-        ->worked_hours->toBe('6.0')
+        ->worked_hours->toBe('5.5')
         ->standard_work_hours->toBe('7.5')
         ->overtime_hours->toBe('0.0')
         ->status->toBe('present')
         ->late_minutes->toBe(0)
         ->early_leave_minutes->toBe(90)
         ->requires_review->toBeFalse();
+});
+
+test('general Friday day deducts one rounded hour for checkout at 16:59', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-20',
+                ['08:00', '11:30', '13:03', '16:59'],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->worked_hours->toBe('6.5')
+        ->status->toBe('present')
+        ->late_minutes->toBe(0)
+        ->early_leave_minutes->toBe(1)
+        ->comparison_notes->toContain(
+            'Jam kerja reguler: maksimum 7.5 jam - total potongan 1 jam (second out 1 jam) = 6.5 jam.',
+        );
+});
+
+test('early first out deducts hourly hours while monthly keeps the schedule maximum', function (
+    OutsourceType $outsource,
+    PayrollMethod $payrollMethod,
+    string $expectedWorkedHours,
+    bool $shouldDeduct,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee($outsource, $payrollMethod);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-19',
+                ['07:35', '10:59', '11:45', '17:00'],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->worked_hours->toBe($expectedWorkedHours)
+        ->status->toBe('present')
+        ->late_minutes->toBe(0);
+
+    if ($shouldDeduct) {
+        expect($record->comparison_notes)->toContain(
+            'Jam kerja reguler: maksimum 8 jam - total potongan 1 jam (first out 1 jam) = 7 jam.',
+        );
+    } else {
+        expect($record->comparison_notes)->toContain(
+            'Karyawan bulanan: jam kerja reguler memakai maksimum jadwal; keterlambatan dan keluar cepat tidak mengurangi jam kerja.',
+        );
+    }
+})->with([
+    'hourly OS' => [OutsourceType::Os, PayrollMethod::Hourly, '7.0', true],
+    'monthly non OS' => [OutsourceType::NonOs, PayrollMethod::Monthly, '8.0', false],
+]);
+
+test('first out at the earliest break start does not cut regular work hours', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-19',
+                ['08:00', '11:00', '12:00', '17:00'],
+            ),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->worked_hours->toBe('8.0')
+        ->comparison_notes->toContain(
+            'Jam kerja reguler: maksimum 8 jam - total potongan 0 jam = 8 jam.',
+        );
+});
+
+test('general night shift allowance requires on-time first out and second out', function (
+    string $firstOut,
+    string $secondOut,
+    string $expectedNote,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-19',
+                ['20:00', $firstOut, '00:00', $secondOut],
+            ),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->night_shift_allowance->toBe('0.0')
+        ->comparison_notes->toContain($expectedNote);
+})->with([
+    'early first out' => [
+        '22:59',
+        '05:00',
+        'Allowance shift malam tidak diberikan karena first out lebih cepat dari jadwal istirahat.',
+    ],
+    'early second out' => [
+        '23:00',
+        '04:59',
+        'Allowance shift malam tidak diberikan karena second out lebih cepat dari jadwal pulang.',
+    ],
+]);
+
+test('general night segments follow the day rule across Sunday through Friday and break choices', function (
+    string $date,
+    string $firstOut,
+    string $secondIn,
+    string $expectedWorkedHours,
+    string $expectedHolidayHours,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                $date,
+                ['20:00', $firstOut, $secondIn, '04:59'],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->shift->toBe('night')
+        ->worked_hours->toBe($expectedWorkedHours)
+        ->holiday_worked_hours->toBe($expectedHolidayHours)
+        ->early_leave_minutes->toBe(1)
+        ->night_shift_allowance->toBe('0.0');
+})->with([
+    'sunday 23:30 break' => ['2026-11-22', '23:30', '00:30', '0.0', '14.0'],
+    'monday 23:00 break' => ['2026-11-23', '23:00', '00:00', '7.0', '0.0'],
+    'tuesday 23:30 break' => ['2026-11-24', '23:30', '00:30', '7.0', '0.0'],
+    'wednesday 00:00 break' => ['2026-11-25', '00:00', '01:00', '7.0', '0.0'],
+    'thursday 23:30 break' => ['2026-11-26', '23:30', '00:30', '7.0', '0.0'],
+    'friday 23:30 break' => ['2026-11-27', '23:30', '00:30', '7.0', '0.0'],
+]);
+
+test('general Friday night uses half-hour pre-break rounding and full-hour checkout rounding', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-27',
+                ['19:46', '23:36', '00:17', '05:59'],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->shift->toBe('night')
+        ->worked_hours->toBe('8.0')
+        ->overtime_hours->toBe('0.5')
+        ->status->toBe('present')
+        ->late_minutes->toBe(0)
+        ->night_shift_allowance->toBe('1.0');
+});
+
+test('general Saturday day and night use the same segment rules as weekdays', function (
+    string $shift,
+    string $firstIn,
+    string $firstOut,
+    string $secondIn,
+    string $secondOut,
+    string $expectedWorkedHours,
+    string $expectedNightAllowance,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-21',
+                [$firstIn, $firstOut, $secondIn, $secondOut],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->shift->toBe($shift)
+        ->standard_work_hours->toBe('6.0')
+        ->worked_hours->toBe($expectedWorkedHours)
+        ->overtime_hours->toBe('0.0')
+        ->night_shift_allowance->toBe($expectedNightAllowance);
+})->with([
+    'day first break' => ['day', '08:00', '11:00', '12:00', '15:00', '6.0', '0.0'],
+    'day last break' => ['day', '08:00', '12:00', '13:00', '15:00', '6.0', '0.0'],
+    'day early checkout' => ['day', '08:00', '11:00', '12:00', '14:59', '5.0', '0.0'],
+    'night first break' => ['night', '17:00', '20:30', '21:30', '00:00', '6.0', '1.0'],
+    'night last break' => ['night', '17:00', '21:00', '22:00', '00:00', '6.0', '1.0'],
+    'night early checkout' => ['night', '17:00', '20:30', '21:30', '23:59', '5.0', '0.0'],
+]);
+
+test('general Saturday late second in is capped at five regular hours on both shifts', function (
+    string $shift,
+    string $firstIn,
+    string $firstOut,
+    string $secondIn,
+    string $secondOut,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-21',
+                [$firstIn, $firstOut, $secondIn, $secondOut],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->shift->toBe($shift)
+        ->status->toBe('late')
+        ->late_minutes->toBe(4)
+        ->standard_work_hours->toBe('6.0')
+        ->worked_hours->toBe('5.0')
+        ->night_shift_allowance->toBe('0.0')
+        ->comparison_notes->toContain(
+            'Jam kerja reguler: maksimum 6 jam - total potongan 1 jam (second in 1 jam) = 5 jam.',
+        );
+})->with([
+    'saturday day' => ['day', '08:00', '11:30', '12:34', '15:00'],
+    'saturday night' => ['night', '17:00', '20:30', '21:34', '00:00'],
+]);
+
+test('general Saturday late first in stays capped at five regular hours on both shifts', function (
+    string $shift,
+    string $firstIn,
+    string $firstOut,
+    string $secondIn,
+    string $secondOut,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-21',
+                [$firstIn, $firstOut, $secondIn, $secondOut],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->shift->toBe($shift)
+        ->status->toBe('late')
+        ->late_minutes->toBe(34)
+        ->standard_work_hours->toBe('6.0')
+        ->worked_hours->toBe('5.0')
+        ->night_shift_allowance->toBe('0.0');
+})->with([
+    'saturday day' => ['day', '08:34', '11:00', '12:00', '15:00'],
+    'saturday night' => ['night', '17:34', '20:30', '21:30', '00:00'],
+]);
+
+test('general weekday work sums the rounded duration of every late and early slot', function (
+    string $shift,
+    string $firstIn,
+    string $firstOut,
+    string $secondIn,
+    string $secondOut,
+    string $expectedNightAllowance,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-23',
+                [$firstIn, $firstOut, $secondIn, $secondOut],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->shift->toBe($shift)
+        ->standard_work_hours->toBe('8.0')
+        ->worked_hours->toBe('4.0')
+        ->late_minutes->toBe(8)
+        ->night_shift_allowance->toBe($expectedNightAllowance)
+        ->comparison_notes->toContain(
+            'Jam kerja reguler: maksimum 8 jam - total potongan 4 jam (first in 1 jam, first out 1 jam, second in 1 jam, second out 1 jam) = 4 jam.',
+        );
+})->with([
+    'monday day' => ['day', '08:04', '10:59', '12:04', '16:59', '0.0'],
+    'monday night' => ['night', '20:04', '22:59', '00:04', '04:59', '0.0'],
+]);
+
+test('general employee rounds each slot up before summing work hour deductions', function (
+    array $punches,
+    string $expectedWorkedHours,
+    string $expectedNote,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload($employee, '2026-11-23', $punches),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->worked_hours->toBe($expectedWorkedHours)
+        ->comparison_notes->toContain($expectedNote);
+})->with([
+    'late arrival 1 hour 53 minutes' => [
+        ['09:53', '11:00', '11:59', '17:00'],
+        '6.0',
+        'Jam kerja reguler: maksimum 8 jam - total potongan 2 jam (first in 2 jam) = 6 jam.',
+    ],
+    'four slots summed after individual rounding' => [
+        ['09:53', '11:10', '12:40', '16:30'],
+        '3.0',
+        'Jam kerja reguler: maksimum 8 jam - total potongan 5 jam (first in 2 jam, first out 1 jam, second in 1 jam, second out 1 jam) = 3 jam.',
+    ],
+]);
+
+test('QC Aging non-monthly deducts the rounded duration of late and early slots', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $jabatan = Jabatan::factory()->create(['name' => 'QC Aging Staff']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-23',
+                ['09:53', '10:30', '11:30', '17:00'],
+            ),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->schedule_profile->toBe('qc_aging')
+        ->worked_hours->toBe('5.0')
+        ->comparison_notes->toContain(
+            'QC Aging: first in melewati toleransi; jam mulai diakui 10:00, jam kerja reguler dipotong 2 jam.',
+        )
+        ->comparison_notes->toContain(
+            'First out lebih cepat dari jadwal istirahat: jam kerja reguler dipotong 1 jam.',
+        );
+});
+
+test('general employee late break return uses the nearest first out window even beyond grace', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-23',
+                ['08:00', '11:43', '14:04', '17:00'],
+            ),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->status->toBe('late')
+        ->late_minutes->toBe(94)
+        ->worked_hours->toBe('6.0')
+        ->requires_review->toBeFalse()
+        ->comparison_notes->toContain('Terlambat masuk istirahat 94 menit.')
+        ->comparison_notes->toContain(
+            'Jam kerja reguler: maksimum 8 jam - total potongan 2 jam (second in 2 jam) = 6 jam.',
+        );
+});
+
+test('general punches outside every scheduled break window require review', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-23',
+                ['08:00', '14:00', '14:30', '17:00'],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->requires_review->toBeTrue()
+        ->worked_hours->toBe('8.0')
+        ->comparison_notes->toContain(
+            'Jendela istirahat tidak cocok dengan pedoman jadwal',
+        );
+});
+
+test('early first out and second out each deduct their own rounded hour', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-12-03',
+                ['07:39', '10:59', '11:59', '16:59'],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->worked_hours->toBe('6.0')
+        ->status->toBe('present')
+        ->late_minutes->toBe(0)
+        ->comparison_notes->toContain('Checkout 1 menit lebih awal.')
+        ->comparison_notes->toContain(
+            'Jam kerja reguler: maksimum 8 jam - total potongan 2 jam (first out 1 jam, second out 1 jam) = 6 jam.',
+        );
+});
+
+test('night early second out uses the same rounded-segment calculation without another cut', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-19',
+                ['20:00', '22:59', '00:00', '04:59'],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->shift->toBe('night')
+        ->worked_hours->toBe('6.0')
+        ->status->toBe('present')
+        ->late_minutes->toBe(0)
+        ->comparison_notes->toContain('Checkout 1 menit lebih awal.')
+        ->comparison_notes->toContain(
+            'Jam kerja reguler: maksimum 8 jam - total potongan 2 jam (first out 1 jam, second out 1 jam) = 6 jam.',
+        );
+});
+
+test('night work rounds each actual segment down before adding them', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-12-03',
+                ['19:29', '00:03', '00:51', '04:59'],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->shift->toBe('night')
+        ->worked_hours->toBe('7.0')
+        ->status->toBe('present')
+        ->late_minutes->toBe(0)
+        ->comparison_notes->toContain(
+            'Jam kerja reguler: maksimum 8 jam - total potongan 1 jam (second out 1 jam) = 7 jam.',
+        );
 });
 
 test('hourly OS employee late arrival is rounded to the next credited hour', function () {
@@ -91,7 +627,7 @@ test('hourly OS employee late arrival is rounded to the next credited hour', fun
     $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
 
     expect($record)
-        ->worked_hours->toBe('5.0')
+        ->worked_hours->toBe('4.5')
         ->status->toBe('late')
         ->late_minutes->toBe(4)
         ->late_penalty_hours->toBeNull()
@@ -102,7 +638,7 @@ test('hourly OS employee late arrival is rounded to the next credited hour', fun
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('records.data.0.status_label', 'Terlambat')
-            ->where('records.data.0.late_fields', ['first_in']));
+            ->where('records.data.0.late_fields', ['first_in', 'second_out']));
 });
 
 test('friday day shift keeps a half-hour regular result after lateness', function () {
@@ -143,7 +679,7 @@ test('hourly OS early arrival never starts credited work before the day schedule
         ->assertRedirect();
 
     expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
-        ->worked_hours->toBe('6.0')
+        ->worked_hours->toBe('5.5')
         ->status->toBe('present')
         ->late_minutes->toBe(0)
         ->requires_review->toBeFalse();
@@ -172,7 +708,7 @@ test('hourly OS early arrival never starts credited work before the night schedu
         ->requires_review->toBeFalse();
 });
 
-test('monthly employee uses the same actual segment calculation as hourly employee', function () {
+test('monthly employee keeps the schedule maximum and still marks lateness and early checkout blue', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = attendancePolicyEmployee(OutsourceType::NonOs, PayrollMethod::Monthly);
 
@@ -190,7 +726,7 @@ test('monthly employee uses the same actual segment calculation as hourly employ
     $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
 
     expect($record)
-        ->worked_hours->toBe('5.0')
+        ->worked_hours->toBe('7.5')
         ->overtime_hours->toBe('0.0')
         ->status->toBe('late')
         ->late_minutes->toBe(4)
@@ -203,10 +739,10 @@ test('monthly employee uses the same actual segment calculation as hourly employ
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('records.data.0.status_label', 'Terlambat')
-            ->where('records.data.0.late_fields', ['first_in']));
+            ->where('records.data.0.late_fields', ['first_in', 'second_out']));
 });
 
-test('monthly employee stopped at break does not receive the former floored five hours', function () {
+test('monthly employee with a partial punch pair gets maximum hours and review', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Monthly);
 
@@ -222,7 +758,7 @@ test('monthly employee stopped at break does not receive the former floored five
         ->assertRedirect();
 
     expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
-        ->worked_hours->toBe('4.0')
+        ->worked_hours->toBe('8.0')
         ->has_missing_punch->toBeTrue()
         ->requires_review->toBeTrue();
 });
@@ -243,12 +779,12 @@ test('monthly employee with first in and second out is calculated without review
         ->assertRedirect();
 
     expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
-        ->worked_hours->toBe('6.0')
+        ->worked_hours->toBe('7.5')
         ->has_missing_punch->toBeFalse()
         ->requires_review->toBeFalse();
 });
 
-test('monthly night employee with second in and second out counts the afternoon segment with review', function () {
+test('monthly night employee with second in and second out gets maximum hours and review', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Monthly);
 
@@ -265,12 +801,12 @@ test('monthly night employee with second in and second out counts the afternoon 
 
     expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
         ->shift->toBe('night')
-        ->worked_hours->toBe('2.0')
+        ->worked_hours->toBe('8.0')
         ->has_missing_punch->toBeTrue()
         ->requires_review->toBeTrue();
 });
 
-test('monthly employee with only first out and second in gets zero hours and review', function () {
+test('monthly employee with only first out and second in gets maximum hours and review', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Monthly);
 
@@ -286,11 +822,11 @@ test('monthly employee with only first out and second in gets zero hours and rev
         ->assertRedirect();
 
     expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
-        ->worked_hours->toBe('0.0')
+        ->worked_hours->toBe('8.0')
         ->requires_review->toBeTrue();
 });
 
-test('monthly employee with three punches gets zero hours and review', function () {
+test('monthly employee with three punches gets maximum hours and review', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Monthly);
 
@@ -306,7 +842,7 @@ test('monthly employee with three punches gets zero hours and review', function 
         ->assertRedirect();
 
     expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
-        ->worked_hours->toBe('0.0')
+        ->worked_hours->toBe('7.5')
         ->requires_review->toBeTrue();
 });
 
@@ -336,7 +872,7 @@ test('hourly and monthly employees calculate two-punch work pairs and overtime w
     'hourly first in and first out' => ['hourly', ['08:00', '18:00', null, null], '8.0'],
     'monthly first in and first out' => ['monthly', ['08:00', '18:00', null, null], '8.0'],
     'hourly second in and second out' => ['hourly', [null, null, '13:00', '18:00'], '4.0'],
-    'monthly second in and second out' => ['monthly', [null, null, '13:00', '18:00'], '4.0'],
+    'monthly second in and second out' => ['monthly', [null, null, '13:00', '18:00'], '8.0'],
 ]);
 
 test('hourly employee with first in and second out gets the friday maximum and review', function () {
@@ -374,6 +910,110 @@ test('hourly employee with only first in and second out gets maximum regular hou
         ->requires_review->toBeTrue();
 });
 
+test('monthly QC Aging keeps maximum regular hours and adds overtime while marking deviations blue', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $jabatan = Jabatan::factory()->create(['name' => 'QC Aging']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+        'metode_penggajian' => PayrollMethod::Monthly->value,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-19',
+                ['08:04', '11:00', '12:04', '15:59', '18:00', '20:43'],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->schedule_profile->toBe('qc_aging')
+        ->status->toBe('late')
+        ->worked_hours->toBe('8.0')
+        ->overtime_hours->toBe('2.5')
+        ->requires_review->toBeFalse()
+        ->comparison_notes->toContain(
+            'Karyawan bulanan: jam kerja reguler memakai maksimum jadwal; keterlambatan dan keluar cepat tidak mengurangi jam kerja.',
+        );
+
+    $this->actingAs($admin)
+        ->get(route('admin.attendance.index', ['date' => '2026-11-19']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('records.data.0.late_fields', ['first_in', 'second_in', 'second_out']));
+});
+
+test('monthly Security keeps maximum regular hours and adds overtime without lateness penalty', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Security']);
+    $jabatan = Jabatan::factory()->create(['name' => 'Security']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+        'metode_penggajian' => PayrollMethod::Monthly->value,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-19',
+                ['20:10', null, null, '10:00'],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->schedule_profile->toBe('security')
+        ->status->toBe('late')
+        ->late_minutes->toBe(10)
+        ->late_penalty_hours->toBeNull()
+        ->worked_hours->toBe('8.0')
+        ->overtime_hours->toBe('2.0')
+        ->night_shift_allowance->toBe('0.0')
+        ->requires_review->toBeFalse();
+});
+
+test('hourly Security Friday day uses the 7.5 hour schedule maximum despite lateness', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Security']);
+    $jabatan = Jabatan::factory()->create(['name' => 'Security']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-20',
+                ['09:53', null, null, '20:00'],
+            ),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->schedule_profile->toBe('security')
+        ->standard_work_hours->toBe('7.5')
+        ->worked_hours->toBe('7.5')
+        ->overtime_hours->toBe('0.0')
+        ->status->toBe('late')
+        ->requires_review->toBeFalse();
+});
+
 test('night shift segments and second in lateness use full timestamps across midnight', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
@@ -400,7 +1040,7 @@ test('night shift segments and second in lateness use full timestamps across mid
         ->requires_review->toBeFalse();
 });
 
-test('hourly employee with two endpoint punches uses the special schedule maximum and requires review', function () {
+test('hourly employee with two endpoint punches uses special schedule maximum without review when two punches are enabled', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
     $specialSchedule = SpecialWorkSchedule::factory()->create([
@@ -430,9 +1070,9 @@ test('hourly employee with two endpoint punches uses the special schedule maximu
         ->assertRedirect();
 
     expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
-        ->worked_hours->toBe('6.0')
+        ->worked_hours->toBe('5.0')
         ->has_missing_punch->toBeFalse()
-        ->requires_review->toBeTrue();
+        ->requires_review->toBeFalse();
 });
 
 test('new employee policy still maps hours into holiday fields on a national holiday', function () {
@@ -457,7 +1097,7 @@ test('new employee policy still maps hours into holiday fields on a national hol
 
     expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
         ->worked_hours->toBe('0.0')
-        ->holiday_worked_hours->toBe('12.0')
+        ->holiday_worked_hours->toBe('10.0')
         ->overtime_hours->toBe('0.0')
         ->is_holiday_pay->toBeTrue()
         ->requires_review->toBeFalse();
@@ -500,7 +1140,7 @@ test('calendar exception replaces national holiday treatment for the new employe
         ->requires_review->toBeFalse();
 });
 
-test('QC Aging keeps its existing work hour calculation', function () {
+test('QC Aging group one uses the scheduled maximum minus one regular hour', function () {
     $admin = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'QC Aging']);
     $position = Jabatan::factory()->create(['name' => 'QC Aging Staff']);
@@ -526,4 +1166,77 @@ test('QC Aging keeps its existing work hour calculation', function () {
         ->schedule_profile->toBe('qc_aging')
         ->worked_hours->toBe('6.0')
         ->requires_review->toBeFalse();
+});
+
+test('QC Aging Friday day group one uses maximum minus one hour and reduces overtime', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'QC Aging']);
+    $position = Jabatan::factory()->create(['name' => 'QC Aging Staff']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $position->id,
+        'outsource' => OutsourceType::Os->value,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-20',
+                ['07:42', '10:01', '11:25', '16:02', '16:53', '20:17'],
+            ),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->schedule_profile->toBe('qc_aging')
+        ->standard_work_hours->toBe('7.5')
+        ->worked_hours->toBe('7.5')
+        ->overtime_hours->toBe('2.0')
+        ->requires_review->toBeFalse();
+
+    $this->actingAs($admin)
+        ->get(route('admin.attendance.index', ['date' => '2026-11-20']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('records.data.0.early_leave_minutes', 0)
+            ->where('records.data.0.late_fields', []));
+});
+
+test('QC Aging Friday checkout before 16 is marked as leaving early and still receives overtime subsidy', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'QC Aging']);
+    $position = Jabatan::factory()->create(['name' => 'QC Aging Staff']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $position->id,
+        'outsource' => OutsourceType::Os->value,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-20',
+                ['07:41', '11:01', '11:53', '15:59', '16:53', '20:17'],
+            ),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail();
+
+    expect($record)
+        ->worked_hours->toBe('5.5')
+        ->overtime_hours->toBe('2.0')
+        ->comparison_notes->toContain('Keluar lebih cepat sebelum 16:00: potongan 1 jam.');
+
+    $this->actingAs($admin)
+        ->get(route('admin.attendance.index', ['date' => '2026-11-20']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('records.data.0.late_fields', ['second_in', 'second_out']));
 });
