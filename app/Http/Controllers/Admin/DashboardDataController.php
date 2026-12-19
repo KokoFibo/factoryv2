@@ -40,4 +40,5 @@ class DashboardDataController extends Controller
     {
         return response()->json($analytics->birthdayDistribution());
     }
+
 }

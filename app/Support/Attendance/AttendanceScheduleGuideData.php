@@ -234,9 +234,9 @@ class AttendanceScheduleGuideData
                         'description' => 'Punch setelah second out dipetakan sebagai pasangan overtime. Pasangan yang tidak lengkap menandai record untuk review.',
                     ],
                     [
-                        'title' => 'Hanya dua punch sampai istirahat',
+                        'title' => 'Dua punch parsial per jam',
                         'value' => 'Jam kerja sementara',
-                        'description' => 'Jika hanya tersedia first in dan first out sampai area istirahat, jam kerja dihitung dari selisihnya dan selalu dibulatkan ke bawah ke jam penuh. Tidak ada hasil 0,5 jam, tidak dihitung terlambat, dan record wajib review.',
+                        'description' => 'Jika karyawan per jam hanya memiliki first in-first out atau second in-second out, jam kerja dihitung dari segmen aktual tanpa potongan keluar cepat tambahan. Hasil dibulatkan ke bawah ke jam penuh pada hari selain Jumat, atau ke bawah per 30 menit pada hari Jumat. Record wajib review.',
                     ],
                     [
                         'title' => 'Pemetaan ambigu',

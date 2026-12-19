@@ -74,7 +74,8 @@ class SalaryHistoryEmployeeSummaryService
                 'overtime_salary_delta' => $history->overtime_salary_delta,
                 'source_label' => SalaryAdjustmentHistory::SOURCES[$history->source] ?? $history->source,
                 'reason' => $history->reason,
-                'created_by' => $history->creator?->name,
+                'created_by' => $history->created_by_name
+                    ?: $history->creator?->name,
             ])
             ->values()
             ->all();

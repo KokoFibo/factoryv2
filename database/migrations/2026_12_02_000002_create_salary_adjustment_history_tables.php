@@ -52,6 +52,7 @@ return new class extends Migration
             $table->string('legacy_source_table', 64)->nullable();
             $table->unsignedBigInteger('legacy_payroll_id')->nullable();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->string('created_by_name', 150)->nullable();
             $table->timestamps();
 
             $table->index(['karyawan_id', 'created_at']);

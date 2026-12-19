@@ -100,6 +100,11 @@ test('attendance page renders schedule rules and stored special schedules', func
             ->has('scheduleGuide.requirements', 7)
             ->where('scheduleGuide.requirements.0.title', 'Jadwal reguler dan shift istirahat')
             ->where('scheduleGuide.requirements.1.items.5.value', 'Setelah jam reguler')
+            ->where('scheduleGuide.requirements.1.items.6.title', 'Dua punch parsial per jam')
+            ->where(
+                'scheduleGuide.requirements.1.items.6.description',
+                'Jika karyawan per jam hanya memiliki first in-first out atau second in-second out, jam kerja dihitung dari segmen aktual tanpa potongan keluar cepat tambahan. Hasil dibulatkan ke bawah ke jam penuh pada hari selain Jumat, atau ke bawah per 30 menit pada hari Jumat. Record wajib review.',
+            )
             ->where('scheduleGuide.requirements.2.items.5.title', 'Second out QC Aging (Minggu-Jumat)')
             ->where('scheduleGuide.requirements.2.items.5.value', 'Pagi 16:00 - 16:59 dan 17:00 -; Malam 04:00 - 04:59 dan 05:00 -')
             ->where('scheduleGuide.requirements.2.items.2.value', 'Ke atas per slot')

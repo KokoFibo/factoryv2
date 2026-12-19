@@ -86,6 +86,42 @@ test('attendance clock uses the schedule and official work segments', function (
         ->requires_review->toBeFalse();
 });
 
+test('hourly attendance clock accepts only the return and final checkout on Friday', function () {
+    $company = Company::factory()->create(['code' => 'factory']);
+    $employee = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 9004,
+        'nama' => 'Friday Partial Clock Employee',
+        'metode_penggajian' => 'hourly',
+    ]);
+    $path = '/api/v1/presensi/11111111-1111-4111-8111-111111111111/attendance/clock';
+
+    foreach ([
+        ['2026-11-20 12:15:00', 'second_in'],
+        ['2026-11-20 15:45:00', 'second_out'],
+    ] as [$time, $slot]) {
+        $this->travelTo($time);
+        $token = attendanceApiToken(
+            '11111111-1111-4111-8111-111111111111',
+            'factory',
+            9004,
+            'attendance-secret',
+        );
+
+        $this->withToken($token)
+            ->postJson($path, ['slot' => $slot])
+            ->assertOk();
+    }
+
+    expect($employee->attendanceRecords()->firstOrFail())
+        ->first_in->toBeNull()
+        ->second_in->toBe('12:15:00')
+        ->second_out->toBe('15:45:00')
+        ->worked_hours->toBe('3.5')
+        ->overtime_hours->toBe('0.0')
+        ->requires_review->toBeTrue();
+});
+
 test('monthly attendance clock accepts first in directly followed by second out', function () {
     $company = Company::factory()->create(['code' => 'factory']);
     $employee = Karyawan::factory()->create([

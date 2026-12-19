@@ -32,6 +32,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'legacy_source_table',
     'legacy_payroll_id',
     'created_by',
+    'created_by_name',
 ])]
 class SalaryAdjustmentHistory extends Model
 {

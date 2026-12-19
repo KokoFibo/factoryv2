@@ -58,6 +58,43 @@ test('hourly salary history displays the salary as an hourly rate', function () 
         ->assertJsonPath('employee.current_overtime_rate', 30_000);
 });
 
+test('salary history keeps the admin name snapshot after the user is deleted', function () {
+    $actor = User::factory()->create([
+        'role' => 6,
+        'name' => 'Admin Perubahan Gaji',
+    ]);
+    $viewer = User::factory()->create(['role' => 6]);
+    $employee = Karyawan::factory()->create([
+        'gaji_pokok' => 3_000_000,
+        'gaji_overtime' => 20_000,
+    ]);
+    $before = [
+        'gaji_pokok' => 3_000_000,
+        'gaji_overtime' => 20_000,
+        'thr_amount' => null,
+        'thr_period' => null,
+    ];
+    $employee->update(['gaji_pokok' => 3_500_000]);
+    $history = app(SalaryAdjustmentHistoryService::class)->recordEmployeeEdit(
+        $employee->refresh(),
+        $before,
+        $actor,
+    );
+
+    expect($history->created_by_name)->toBe('Admin Perubahan Gaji');
+
+    $actor->delete();
+
+    expect($history->refresh()->created_by)
+        ->toBeNull()
+        ->and($history->created_by_name)->toBe('Admin Perubahan Gaji');
+
+    $this->actingAs($viewer)
+        ->getJson(route('admin.employees.salary-adjustments.history', $employee))
+        ->assertOk()
+        ->assertJsonPath('histories.0.created_by', 'Admin Perubahan Gaji');
+});
+
 test('legacy payroll history import creates a chronological idempotent ledger', function () {
     $monthly = Karyawan::factory()->create([
         'nip' => 880003,
@@ -76,7 +113,7 @@ test('legacy payroll history import creates a chronological idempotent ledger', 
         ],
         (int) $hourly->nip => [
             legacySalarySnapshot($hourly->nip, 4, '2025-01-31', 'Perjam', 45_000, 30_000),
-            legacySalarySnapshot($hourly->nip, 5, '2025-02-28', 'Perjam', 50_000, 32_000, 'payrolls_1'),
+            legacySalarySnapshot($hourly->nip, 5, '2025-02-28', 'Perjam', 50_000, 32_000),
         ],
     ];
     $employees = Karyawan::query()
@@ -88,7 +125,7 @@ test('legacy payroll history import creates a chronological idempotent ledger', 
         $snapshots,
         $employees,
         'payroll_test',
-        ['payrolls', 'payrolls_1'],
+        ['payrolls'],
         5,
     );
 
@@ -100,7 +137,7 @@ test('legacy payroll history import creates a chronological idempotent ledger', 
         $employees,
         $developer,
         'payroll_test',
-        ['payrolls', 'payrolls_1'],
+        ['payrolls'],
         5,
     );
     $secondImport = $service->importSnapshots(
@@ -108,7 +145,7 @@ test('legacy payroll history import creates a chronological idempotent ledger', 
         $employees,
         $developer,
         'payroll_test',
-        ['payrolls', 'payrolls_1'],
+        ['payrolls'],
         5,
     );
     $monthlyHistories = SalaryAdjustmentHistory::query()
@@ -127,6 +164,51 @@ test('legacy payroll history import creates a chronological idempotent ledger', 
             ->orderBy('effective_on')
             ->pluck('new_base_salary')
             ->all())->toBe([45_000, 50_000]);
+});
+
+test('legacy payroll import removes payrolls_1 history in the same transaction', function () {
+    $employee = Karyawan::factory()->create([
+        'nip' => 880009,
+        'metode_penggajian' => PayrollMethod::Monthly->value,
+    ]);
+    $developer = User::factory()->create(['role' => 8]);
+    SalaryAdjustmentHistory::query()->create([
+        'karyawan_id' => $employee->id,
+        'source' => 'legacy_payroll',
+        'period_month' => '2024-12',
+        'payroll_method' => 'monthly',
+        'effective_on' => '2024-12-31',
+        'new_base_salary' => 2_500_000,
+        'new_overtime_salary' => 10_000,
+        'legacy_source_table' => 'payrolls_1',
+        'legacy_payroll_id' => 901,
+    ]);
+    $snapshots = [
+        (int) $employee->nip => [
+            legacySalarySnapshot($employee->nip, 101, '2025-01-31', 'Perbulan', 3_000_000, 20_000),
+        ],
+    ];
+    $employees = Karyawan::query()
+        ->whereKey($employee->id)
+        ->get(['id', 'nip', 'nama', 'metode_penggajian']);
+    $result = app(LegacySalaryHistoryImportService::class)->importSnapshots(
+        $snapshots,
+        $employees,
+        $developer,
+        'payroll_test',
+        ['payrolls'],
+        1,
+    );
+
+    expect($result['removed_obsolete'])->toBe(1)
+        ->and($result['created'])->toBe(1)
+        ->and(SalaryAdjustmentHistory::query()
+            ->where('legacy_source_table', 'payrolls_1')
+            ->exists())->toBeFalse()
+        ->and(SalaryAdjustmentHistory::query()
+            ->where('legacy_source_table', 'payrolls')
+            ->where('legacy_payroll_id', 101)
+            ->exists())->toBeTrue();
 });
 
 /**

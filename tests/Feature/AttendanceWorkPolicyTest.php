@@ -791,12 +791,17 @@ test('hourly partial punch pairs use rounded actual segments and require review'
     'afternoon three hours' => ['2026-11-19', [null, null, '12:00', '15:00'], '3.0', 0],
     'afternoon five hours' => ['2026-11-19', [null, null, '12:00', '17:00'], '5.0', 0],
     'afternoon with thirty minutes rounds down' => ['2026-11-19', [null, null, '12:15', '15:45'], '3.0', 0],
-    'friday afternoon still rounds down to a whole hour' => ['2026-11-20', [null, null, '12:15', '15:45'], '3.0', 0],
+    'friday afternoon rounds down to thirty minutes' => ['2026-11-20', [null, null, '12:15', '15:45'], '3.5', 0],
+    'friday morning with forty five minutes' => ['2026-11-20', ['08:00', '10:45', null, null], '2.5', 0],
+    'friday late arrival rounds to thirty minutes' => ['2026-11-20', ['08:15', '10:45', null, null], '1.5', 15],
+    'friday afternoon with forty five minutes' => ['2026-11-20', [null, null, '13:00', '15:45'], '2.5', 0],
+    'friday night partial pair uses thirty minutes' => ['2026-11-20', [null, null, '00:30', '03:00'], '2.5', 0],
     'first in within tolerance uses schedule start' => ['2026-11-19', ['08:03', '10:45', null, null], '2.0', 0],
     'first in beyond tolerance uses next hour' => ['2026-11-19', ['08:15', '10:45', null, null], '1.0', 15],
 ]);
 
-test('hourly QC Aging partial punch pairs use whole-hour actual segments and require review', function (
+test('hourly QC Aging partial punch pairs follow day rounding and require review', function (
+    string $date,
     array $punches,
     string $expectedWorkedHours,
 ) {
@@ -812,7 +817,7 @@ test('hourly QC Aging partial punch pairs use whole-hour actual segments and req
     $this->actingAs($admin)
         ->put(
             route('admin.attendance.update-inline'),
-            attendancePolicyPayload($employee, '2026-11-23', $punches),
+            attendancePolicyPayload($employee, $date, $punches),
         )
         ->assertRedirect();
 
@@ -822,8 +827,9 @@ test('hourly QC Aging partial punch pairs use whole-hour actual segments and req
         ->overtime_hours->toBe('0.0')
         ->requires_review->toBeTrue();
 })->with([
-    'morning pair with late arrival' => [['08:15', '10:45', null, null], '1.0'],
-    'afternoon pair with half hour' => [[null, null, '12:15', '15:45'], '3.0'],
+    'monday morning pair with late arrival' => ['2026-11-23', ['08:15', '10:45', null, null], '1.0'],
+    'monday afternoon pair with half hour' => ['2026-11-23', [null, null, '12:15', '15:45'], '3.0'],
+    'friday afternoon pair uses thirty minutes' => ['2026-11-20', [null, null, '12:15', '15:45'], '3.5'],
 ]);
 
 test('monthly employee with first in and second out is calculated without review', function () {

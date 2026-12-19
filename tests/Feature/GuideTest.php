@@ -61,5 +61,8 @@ test('attendance schedule guide workbook contains the QC aging rules', function 
         ->toContain('Setiap selisih slot dibulatkan ke atas ke jam penuh')
         ->toContain('selisih 1 jam 53 menit menjadi 2 jam')
         ->toContain('Minggu-Kamis 8 jam; Jumat pagi 7,5 jam; Jumat malam 8 jam; Sabtu 6 jam')
+        ->toContain('Dua punch parsial per jam')
+        ->toContain('Hari Jumat dibulatkan ke bawah per 30 menit')
+        ->toContain('Contoh Jumat 12:15-15:45 menjadi 3,5 jam')
         ->not->toContain('Keterlambatan sampai 3 menit');
 });

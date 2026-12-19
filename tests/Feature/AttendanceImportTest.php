@@ -394,6 +394,116 @@ test('attendance import maps two effective punches to first in and second out', 
         );
 });
 
+test('attendance import maps hourly morning and afternoon partial punch pairs', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $production = Department::factory()->create(['name' => 'Production']);
+    $generalWorker = Jabatan::factory()->create(['name' => 'General Worker']);
+    $morningEmployee = Karyawan::factory()->create([
+        'nip' => 6096,
+        'nama' => 'Partial Morning Employee',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+    $afternoonEmployee = Karyawan::factory()->create([
+        'nip' => 6097,
+        'nama' => 'Partial Afternoon Employee',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+    $file = UploadedFile::fake()->createWithContent(
+        'partial-two-punch.xlsx',
+        attendanceImportWorkbook([
+            ['User ID', 'Name', 'Department', '19'],
+            [$morningEmployee->nip, 'Partial Morning Employee', 'Production', '8:00 AM'],
+            [null, null, null, '10:00 AM'],
+            [$afternoonEmployee->nip, 'Partial Afternoon Employee', 'Production', '12:15 PM'],
+            [null, null, null, '3:45 PM'],
+        ], '2026-11-19'),
+    );
+
+    $this->actingAs($admin)
+        ->post(route('admin.attendance.import'), [
+            'attendance_file' => $file,
+        ])
+        ->assertRedirect();
+
+    $records = AttendanceRecord::query()
+        ->whereIn('karyawan_id', [$morningEmployee->id, $afternoonEmployee->id])
+        ->get()
+        ->keyBy('karyawan_id');
+
+    expect($records[$morningEmployee->id])
+        ->first_in->toBe('08:00:00')
+        ->first_out->toBe('10:00:00')
+        ->second_in->toBeNull()
+        ->second_out->toBeNull()
+        ->worked_hours->toBe('2.0')
+        ->overtime_hours->toBe('0.0')
+        ->requires_review->toBeTrue()
+        ->and($records[$afternoonEmployee->id])
+        ->first_in->toBeNull()
+        ->first_out->toBeNull()
+        ->second_in->toBe('12:15:00')
+        ->second_out->toBe('15:45:00')
+        ->worked_hours->toBe('3.0')
+        ->overtime_hours->toBe('0.0')
+        ->requires_review->toBeTrue();
+});
+
+test('attendance import applies thirty minute rounding to Friday hourly partial pairs', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $production = Department::factory()->create(['name' => 'Production']);
+    $generalWorker = Jabatan::factory()->create(['name' => 'General Worker']);
+    $morningEmployee = Karyawan::factory()->create([
+        'nip' => 6094,
+        'nama' => 'Friday Partial Morning',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+    $afternoonEmployee = Karyawan::factory()->create([
+        'nip' => 6095,
+        'nama' => 'Friday Partial Afternoon',
+        'department_id' => $production->id,
+        'jabatan_id' => $generalWorker->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+    $file = UploadedFile::fake()->createWithContent(
+        'friday-partial-two-punch.xlsx',
+        attendanceImportWorkbook([
+            ['User ID', 'Name', 'Department', '20'],
+            [$morningEmployee->nip, 'Friday Partial Morning', 'Production', '8:15 AM'],
+            [null, null, null, '10:45 AM'],
+            [$afternoonEmployee->nip, 'Friday Partial Afternoon', 'Production', '12:15 PM'],
+            [null, null, null, '3:45 PM'],
+        ], '2026-11-20'),
+    );
+
+    $this->actingAs($admin)
+        ->post(route('admin.attendance.import'), [
+            'attendance_file' => $file,
+        ])
+        ->assertRedirect();
+
+    $records = AttendanceRecord::query()
+        ->whereIn('karyawan_id', [$morningEmployee->id, $afternoonEmployee->id])
+        ->get()
+        ->keyBy('karyawan_id');
+
+    expect($records[$morningEmployee->id])
+        ->first_in->toBe('08:15:00')
+        ->first_out->toBe('10:45:00')
+        ->worked_hours->toBe('1.5')
+        ->requires_review->toBeTrue()
+        ->and($records[$afternoonEmployee->id])
+        ->second_in->toBe('12:15:00')
+        ->second_out->toBe('15:45:00')
+        ->worked_hours->toBe('3.5')
+        ->requires_review->toBeTrue();
+});
+
 test('attendance import maps the break pair inside the configured break window', function () {
     $admin = User::factory()->create(['role' => 5]);
     $production = Department::factory()->create(['name' => 'Production']);
