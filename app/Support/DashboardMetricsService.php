@@ -57,6 +57,7 @@ class DashboardMetricsService
      *     birthdays: list<array<string, mixed>>,
      *     new_employees: list<array<string, mixed>>,
      *     resigned_employees: list<array<string, mixed>>,
+     *     blacklisted_employees: list<array<string, mixed>>,
      *     absent_over_three_days: list<array<string, mixed>>
      * }
      */
@@ -67,6 +68,7 @@ class DashboardMetricsService
             'birthdays' => $this->birthdaysForMonth($month),
             'new_employees' => $this->newEmployeesForMonth($month),
             'resigned_employees' => $this->resignedEmployeesForMonth($month),
+            'blacklisted_employees' => $this->blacklistedEmployeesForMonth($month),
             'absent_over_three_days' => $this->absentEmployeesOverThreeDays(),
         ];
     }
@@ -75,7 +77,8 @@ class DashboardMetricsService
      * @return array{
      *     birthdays: list<array<string, mixed>>,
      *     new_employees: list<array<string, mixed>>,
-     *     resigned_employees: list<array<string, mixed>>
+     *     resigned_employees: list<array<string, mixed>>,
+     *     blacklisted_employees: list<array<string, mixed>>
      * }
      */
     public function monthlyEmployeeHighlights(CarbonImmutable $month): array
@@ -84,6 +87,7 @@ class DashboardMetricsService
             'birthdays' => $this->birthdaysForMonth($month),
             'new_employees' => $this->newEmployeesForMonth($month),
             'resigned_employees' => $this->resignedEmployeesForMonth($month),
+            'blacklisted_employees' => $this->blacklistedEmployeesForMonth($month),
         ];
     }
 
@@ -224,6 +228,40 @@ class DashboardMetricsService
             ->map(fn (Karyawan $employee): array => [
                 ...$this->employeeHighlightRow($employee),
                 'tanggal_resigned' => $employee->tanggal_resigned->toDateString(),
+            ])
+            ->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function blacklistedEmployeesForMonth(CarbonImmutable $month): array
+    {
+        return Karyawan::query()
+            ->where('status_karyawan', KaryawanStatus::Blacklist->value)
+            ->whereBetween('tanggal_blacklist', [
+                $month->startOfMonth()->toDateString(),
+                $month->endOfMonth()->toDateString(),
+            ])
+            ->with([
+                'company:id,name',
+                'department:id,name',
+            ])
+            ->orderByDesc('tanggal_blacklist')
+            ->orderBy('nama')
+            ->get([
+                'id',
+                'uuid',
+                'nip',
+                'nama',
+                'status_karyawan',
+                'tanggal_blacklist',
+                'company_id',
+                'department_id',
+            ])
+            ->map(fn (Karyawan $employee): array => [
+                ...$this->employeeHighlightRow($employee),
+                'tanggal_blacklist' => $employee->tanggal_blacklist->toDateString(),
             ])
             ->all();
     }

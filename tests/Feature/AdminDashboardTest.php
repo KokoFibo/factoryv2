@@ -21,6 +21,7 @@ test('renders the payroll dashboard with live summary data', function () {
             ->has('educationStats')
             ->has('employeeHighlights.month')
             ->has('employeeHighlights.birthdays')
+            ->has('employeeHighlights.blacklisted_employees')
             ->missing('turnoverByCompany')
             ->missing('halfDayAttendance')
             ->missing('employeeHighlights.absent_over_three_days')
@@ -262,7 +263,10 @@ test('dashboard renders employee status totals birthdays and monthly employee li
             ->has('employeeHighlights.new_employees', 3)
             ->where('employeeHighlights.new_employees.0.nama', 'December Leaver')
             ->has('employeeHighlights.resigned_employees', 1)
-            ->where('employeeHighlights.resigned_employees.0.nama', 'December Leaver'));
+            ->where('employeeHighlights.resigned_employees.0.nama', 'December Leaver')
+            ->has('employeeHighlights.blacklisted_employees', 1)
+            ->where('employeeHighlights.blacklisted_employees.0.nama', 'Blacklisted Employee')
+            ->where('employeeHighlights.blacklisted_employees.0.tanggal_blacklist', '2026-12-14'));
 
     $this->actingAs($admin)
         ->get('/admin?employee_month=2027-01')
@@ -272,7 +276,8 @@ test('dashboard renders employee status totals birthdays and monthly employee li
             ->has('employeeHighlights.birthdays', 1)
             ->where('employeeHighlights.birthdays.0.nama', $januaryBirthday->nama)
             ->has('employeeHighlights.new_employees', 0)
-            ->has('employeeHighlights.resigned_employees', 0));
+            ->has('employeeHighlights.resigned_employees', 0)
+            ->has('employeeHighlights.blacklisted_employees', 0));
 
     $this->actingAs($admin)
         ->getJson(route('admin.dashboard.data.birthday-distribution'))

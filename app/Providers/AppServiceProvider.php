@@ -78,6 +78,11 @@ class AppServiceProvider extends ServiceProvider
         );
 
         Gate::define(
+            'view-employee-document-completeness',
+            fn (User $user): bool => in_array((int) $user->role, [5, 6, 7, 8], true),
+        );
+
+        Gate::define(
             'manage-payroll',
             fn (User $user): bool => (int) $user->role >= 5,
         );

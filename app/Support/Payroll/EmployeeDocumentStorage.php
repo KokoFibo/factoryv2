@@ -256,6 +256,63 @@ class EmployeeDocumentStorage
         return $reference === null || $reference === '' ? null : $reference;
     }
 
+    /**
+     * @return array{reference: string, relative_path: string}|null
+     */
+    public function locationFromPath(string $path): ?array
+    {
+        $tenantCode = trim((string) config('payroll.tenant_code', 'factory'), '/');
+        $legacyPrefix = trim((string) config('payroll.files.legacy_prefix', 'Applicants'), '/');
+
+        if (
+            $tenantCode === ''
+            || $legacyPrefix === ''
+            || $path === ''
+            || str_starts_with($path, '/')
+            || str_contains($path, '\\')
+        ) {
+            return null;
+        }
+
+        foreach (array_values(array_unique([
+            "employees/{$tenantCode}/",
+            "{$legacyPrefix}/{$tenantCode}/",
+            "{$legacyPrefix}/",
+        ])) as $prefix) {
+            if (! str_starts_with($path, $prefix)) {
+                continue;
+            }
+
+            $segments = explode('/', substr($path, strlen($prefix)));
+
+            if (count($segments) < 2) {
+                continue;
+            }
+
+            $reference = array_shift($segments);
+            $relativePath = implode('/', $segments);
+
+            if (
+                preg_match('/^[A-Za-z0-9_-]+$/', $reference) !== 1
+                || ! $this->isSafeRelativePath($relativePath)
+            ) {
+                continue;
+            }
+
+            return [
+                'reference' => $reference,
+                'relative_path' => $relativePath,
+            ];
+        }
+
+        return null;
+    }
+
+    public function documentTypeForPath(string $path): string
+    {
+        return $this->documentType(basename($path));
+    }
+
     private function relativePathForEmployee(string $reference, string $path): ?string
     {
         foreach ($this->directories($reference) as $directory) {
@@ -278,19 +335,25 @@ class EmployeeDocumentStorage
         }
 
         $relativePath = substr($path, strlen($prefix));
-        $segments = explode('/', $relativePath);
 
-        if (
-            $relativePath === ''
-            || str_contains($relativePath, '\\')
-            || in_array('', $segments, true)
-            || in_array('.', $segments, true)
-            || in_array('..', $segments, true)
-        ) {
+        if (! $this->isSafeRelativePath($relativePath)) {
             return null;
         }
 
         return $relativePath;
+    }
+
+    private function isSafeRelativePath(string $relativePath): bool
+    {
+        if ($relativePath === '' || str_contains($relativePath, '\\')) {
+            return false;
+        }
+
+        $segments = explode('/', $relativePath);
+
+        return ! in_array('', $segments, true)
+            && ! in_array('.', $segments, true)
+            && ! in_array('..', $segments, true);
     }
 
     private function canonicalDirectory(string $reference): string
@@ -403,9 +466,25 @@ class EmployeeDocumentStorage
     private function documentType(string $filename): string
     {
         $stem = mb_strtolower(pathinfo($filename, PATHINFO_FILENAME));
-        $type = str_contains($stem, '-') ? strstr($stem, '-', true) : $stem;
-        $type = $type ?: $stem;
-        $type = self::FilenameTypeAliases[$type] ?? $type;
+        $type = null;
+
+        foreach (self::FilenameTypeAliases as $alias => $canonicalType) {
+            if (
+                $stem === $alias
+                || str_starts_with($stem, "{$alias}-")
+                || str_starts_with($stem, "{$alias}_")
+            ) {
+                $type = $canonicalType;
+
+                break;
+            }
+        }
+
+        if ($type === null) {
+            $type = str_contains($stem, '-') ? strstr($stem, '-', true) : $stem;
+            $type = $type ?: $stem;
+            $type = self::FilenameTypeAliases[$type] ?? $type;
+        }
 
         return array_key_exists($type, (array) config('payroll.employee_documents', []))
             ? $type

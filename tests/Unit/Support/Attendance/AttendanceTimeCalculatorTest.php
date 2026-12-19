@@ -55,7 +55,7 @@ it('counts work through first out when the employee stops at the break window', 
         ->and($result['is_two_punch_break_exit'])->toBeTrue()
         ->and($result['requires_review'])->toBeTrue()
         ->and($result['notes'])->toContain(
-            'Punch berhenti pada jam istirahat; jam kerja dibulatkan ke bawah ke jam penuh tanpa keterlambatan dan record masuk review.',
+            'Dua punch hanya membentuk segmen pagi; jam kerja dihitung dari segmen aktual, dibulatkan ke bawah ke jam penuh, dan record wajib review.',
         );
 });
 
