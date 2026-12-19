@@ -15,6 +15,7 @@ const props = defineProps({
     emptyTitle: { type: String, default: "Belum ada dokumen" },
     emptyDescription: { type: String, default: "" },
 });
+const emit = defineEmits(["deleted"]);
 
 const page = usePage();
 const confirm = useConfirm();
@@ -199,6 +200,7 @@ function deleteDocument(file) {
     router.delete(route("admin.employees.files.destroy", { karyawan: props.employee.uuid }), {
         data: { path: file.id },
         preserveScroll: true,
+        onSuccess: () => emit("deleted", file),
         onError: (errors) => {
             deleteError.value = Object.values(errors)[0] || "Dokumen gagal dihapus.";
         },

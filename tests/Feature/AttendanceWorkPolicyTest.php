@@ -763,6 +763,69 @@ test('monthly employee with a partial punch pair gets maximum hours and review',
         ->requires_review->toBeTrue();
 });
 
+test('hourly partial punch pairs use rounded actual segments and require review', function (
+    string $date,
+    array $punches,
+    string $expectedWorkedHours,
+    int $expectedLateMinutes,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload($employee, $date, $punches),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->worked_hours->toBe($expectedWorkedHours)
+        ->overtime_hours->toBe('0.0')
+        ->late_minutes->toBe($expectedLateMinutes)
+        ->has_missing_punch->toBeTrue()
+        ->requires_review->toBeTrue();
+})->with([
+    'morning two hours' => ['2026-11-19', ['08:00', '10:00', null, null], '2.0', 0],
+    'morning four hours' => ['2026-11-19', ['08:00', '12:00', null, null], '4.0', 0],
+    'afternoon three hours' => ['2026-11-19', [null, null, '12:00', '15:00'], '3.0', 0],
+    'afternoon five hours' => ['2026-11-19', [null, null, '12:00', '17:00'], '5.0', 0],
+    'afternoon with thirty minutes rounds down' => ['2026-11-19', [null, null, '12:15', '15:45'], '3.0', 0],
+    'friday afternoon still rounds down to a whole hour' => ['2026-11-20', [null, null, '12:15', '15:45'], '3.0', 0],
+    'first in within tolerance uses schedule start' => ['2026-11-19', ['08:03', '10:45', null, null], '2.0', 0],
+    'first in beyond tolerance uses next hour' => ['2026-11-19', ['08:15', '10:45', null, null], '1.0', 15],
+]);
+
+test('hourly QC Aging partial punch pairs use whole-hour actual segments and require review', function (
+    array $punches,
+    string $expectedWorkedHours,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $jabatan = Jabatan::factory()->create(['name' => 'QC Aging Staff']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload($employee, '2026-11-23', $punches),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->schedule_profile->toBe('qc_aging')
+        ->worked_hours->toBe($expectedWorkedHours)
+        ->overtime_hours->toBe('0.0')
+        ->requires_review->toBeTrue();
+})->with([
+    'morning pair with late arrival' => [['08:15', '10:45', null, null], '1.0'],
+    'afternoon pair with half hour' => [[null, null, '12:15', '15:45'], '3.0'],
+]);
+
 test('monthly employee with first in and second out is calculated without review', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Monthly);

@@ -15,6 +15,7 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DashboardDataController;
 use App\Http\Controllers\Admin\DeveloperSettingsController;
 use App\Http\Controllers\Admin\EmployeeController;
+use App\Http\Controllers\Admin\EmployeeDocumentCompletenessController;
 use App\Http\Controllers\Admin\EmployeeDocumentCopyController;
 use App\Http\Controllers\Admin\EmployeeNotificationController;
 use App\Http\Controllers\Admin\GuideController;
@@ -59,6 +60,17 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         Route::get('/monthly-employees', [DashboardDataController::class, 'monthlyEmployees'])
             ->middleware('can:manage-payroll')
             ->name('monthly-employees');
+        Route::middleware('can:view-employee-document-completeness')->group(function (): void {
+            Route::get('/employee-document-completeness', [EmployeeDocumentCompletenessController::class, 'status'])
+                ->name('employee-document-completeness');
+            Route::get('/employee-document-completeness/employees', [EmployeeDocumentCompletenessController::class, 'employees'])
+                ->name('employee-document-completeness.employees');
+            Route::get('/employee-document-completeness/{karyawan}/documents', [EmployeeDocumentCompletenessController::class, 'documents'])
+                ->name('employee-document-completeness.documents');
+            Route::post('/employee-document-completeness/scan', [EmployeeDocumentCompletenessController::class, 'scan'])
+                ->middleware('can:access-dashboard-risk')
+                ->name('employee-document-completeness.scan');
+        });
         Route::middleware('can:access-dashboard-risk')->group(function (): void {
             Route::get('/turnover', [DashboardDataController::class, 'turnover'])->name('turnover');
             Route::get('/half-day', [DashboardDataController::class, 'halfDay'])->name('half-day');

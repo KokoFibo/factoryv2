@@ -78,6 +78,7 @@ class DashboardOverviewService
             'birthdays' => [],
             'new_employees' => [],
             'resigned_employees' => [],
+            'blacklisted_employees' => [],
         ];
     }
 
@@ -98,7 +99,7 @@ class DashboardOverviewService
         $month = $context['month'];
         $scope = $this->scope();
         $monthly = Cache::remember(
-            "dashboard:overview:monthly:{$scope}:{$month->format('Y-m')}",
+            "dashboard:overview:monthly:v2:{$scope}:{$month->format('Y-m')}",
             now()->addMinutes(2),
             fn (): array => $this->metrics->monthlyEmployeeHighlights($month),
         );

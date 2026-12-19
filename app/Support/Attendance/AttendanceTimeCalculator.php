@@ -62,6 +62,67 @@ class AttendanceTimeCalculator
             return $this->scheduledEmployeeHours($schedule, $punches, $employee);
         }
 
+        if (
+            $employee !== null
+            && $schedule->profile === 'qc_aging'
+            && $firstIn === null
+            && $firstOut === null
+            && $secondIn !== null
+            && $secondOut !== null
+            && $overtimeIn === null
+            && $overtimeOut === null
+        ) {
+            $completenessIssues = $this->punchCompletenessIssues(
+                $punches,
+                $schedule->profile,
+            );
+            $workedHours = (float) floor(
+                min(
+                    $schedule->standardWorkHours,
+                    $this->hoursBetween(
+                        $secondIn,
+                        $this->minimum($secondOut, $schedule->expectedCheckOut),
+                    ),
+                ) + 0.000001,
+            );
+            $overtimeHours = $this->floorToHalfHour(
+                $this->hoursBetween(
+                    $schedule->expectedCheckOut,
+                    $secondOut,
+                ),
+            );
+            $notes = [
+                ...$completenessIssues,
+                'Dua punch hanya membentuk segmen setelah istirahat; jam kerja dihitung dari segmen aktual, dibulatkan ke bawah ke jam penuh, dan record wajib review.',
+            ];
+
+            if ($schedule->isHolidayPay) {
+                return [
+                    'worked_hours' => 0.0,
+                    'overtime_hours' => 0.0,
+                    'holiday_worked_hours' => (float) ($workedHours * 2),
+                    'holiday_overtime_hours' => (float) ($overtimeHours * 2),
+                    'night_shift_allowance' => 0.0,
+                    'requires_review' => true,
+                    'is_half_day' => false,
+                    'is_two_punch_break_exit' => false,
+                    'notes' => $notes,
+                ];
+            }
+
+            return [
+                'worked_hours' => $workedHours,
+                'overtime_hours' => $overtimeHours,
+                'holiday_worked_hours' => 0.0,
+                'holiday_overtime_hours' => 0.0,
+                'night_shift_allowance' => 0.0,
+                'requires_review' => true,
+                'is_half_day' => false,
+                'is_two_punch_break_exit' => false,
+                'notes' => $notes,
+            ];
+        }
+
         if ($firstIn === null) {
             return $this->emptyResult();
         }
@@ -78,13 +139,28 @@ class AttendanceTimeCalculator
             && $overtimeIn === null
             && $overtimeOut === null
         ) {
+            $toleranceMinutes = $this->policySettings?->toleranceMinutes()
+                ?? $this->fallbackToleranceMinutes();
+            $creditedFirstStart = $this->creditedStart(
+                $schedule->expectedCheckIn,
+                $firstIn,
+                $toleranceMinutes,
+                'first in',
+                $notes,
+            );
             $workedHours = (float) floor(
-                $this->hoursBetween($firstIn, $firstOut),
+                min(
+                    $schedule->standardWorkHours,
+                    $this->hoursBetween(
+                        $creditedFirstStart,
+                        $this->minimum($firstOut, $schedule->expectedCheckOut),
+                    ),
+                ) + 0.000001,
             );
             $notes = [
                 ...$notes,
                 ...$completenessIssues,
-                'Punch berhenti pada jam istirahat; jam kerja dibulatkan ke bawah ke jam penuh tanpa keterlambatan dan record masuk review.',
+                'Dua punch hanya membentuk segmen pagi; jam kerja dihitung dari segmen aktual, dibulatkan ke bawah ke jam penuh, dan record wajib review.',
             ];
 
             if ($schedule->isHolidayPay) {
@@ -627,26 +703,30 @@ class AttendanceTimeCalculator
                     'first in',
                     $notes,
                 );
-                $workedHours = $this->hoursBetween(
-                    $creditedFirstStart,
-                    $this->minimum($firstOut, $regularEnd),
+                $workedHours = (float) floor(
+                    min(
+                        $schedule->standardWorkHours,
+                        $this->hoursBetween(
+                            $creditedFirstStart,
+                            $this->minimum($firstOut, $regularEnd),
+                        ),
+                    ) + 0.000001,
                 );
+                $workedHoursCalculatedFromEvents = true;
                 $overtimeReference = $firstOut;
-                $notes[] = 'Dua punch hanya membentuk segmen pagi; jam kerja dan lembur dihitung tetapi wajib review.';
+                $notes[] = 'Dua punch hanya membentuk segmen pagi; jam kerja dihitung dari segmen aktual, dibulatkan ke bawah ke jam penuh, dan record wajib review.';
             } elseif ($secondIn !== null && $secondOut !== null) {
-                $expectedBreakReturn = $this->scheduledBreakReturnTime($schedule) ?? $secondIn;
-                $creditedSecondStart = $this->creditedStart(
-                    $expectedBreakReturn,
-                    $secondIn,
-                    $toleranceMinutes,
-                    'second in',
-                    $notes,
+                $workedHours = (float) floor(
+                    min(
+                        $schedule->standardWorkHours,
+                        $this->hoursBetween(
+                            $secondIn,
+                            $this->minimum($secondOut, $regularEnd),
+                        ),
+                    ) + 0.000001,
                 );
-                $workedHours = $this->hoursBetween(
-                    $creditedSecondStart,
-                    $this->minimum($secondOut, $regularEnd),
-                );
-                $notes[] = 'Dua punch hanya membentuk segmen setelah istirahat; jam kerja dan lembur dihitung tetapi wajib review.';
+                $workedHoursCalculatedFromEvents = true;
+                $notes[] = 'Dua punch hanya membentuk segmen setelah istirahat; jam kerja dihitung dari segmen aktual, dibulatkan ke bawah ke jam penuh, dan record wajib review.';
             } else {
                 return $this->emptyResult(true, [
                     ...$issues,

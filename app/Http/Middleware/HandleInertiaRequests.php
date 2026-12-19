@@ -59,6 +59,7 @@ class HandleInertiaRequests extends Middleware
                     'developer' => $request->user()?->can('access-developer-settings') ?? false,
                     'deleteApplicants' => $request->user()?->can('delete-applicants') ?? false,
                     'pendingLeaveApproval' => $request->user()?->can('manage-leave-requests') ?? false,
+                    'scanEmployeeDocumentCompleteness' => $request->user()?->can('access-dashboard-risk') ?? false,
                 ],
             ],
             'notifications' => [
