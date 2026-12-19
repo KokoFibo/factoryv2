@@ -7,6 +7,8 @@ use App\Models\PayrollAuditLog;
 use App\Models\PayrollVariable;
 use App\Models\User;
 use App\Support\Payroll\MutationLock;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function authorizationTestEmployee(array $overrides = []): Karyawan
@@ -83,19 +85,119 @@ test('admin can update and delete unused bonus variable names without approval',
     expect($variable->fresh())->toBeNull();
 });
 
-test('admin cannot delete employees or mutate employee documents', function () {
+test('admin cannot delete employees', function () {
     $admin = User::factory()->create(['role' => 5]);
-    $employee = authorizationTestEmployee(['id_file_karyawan' => 'AUTHADMIN1']);
+    $employee = authorizationTestEmployee();
 
     $this->actingAs($admin)
         ->delete(route('admin.employees.destroy', $employee))
         ->assertForbidden();
 
-    $this->actingAs($admin)
-        ->post(route('admin.employees.files.store', $employee), ['type' => 'kk'])
+    expect($employee->fresh())->not->toBeNull();
+});
+
+test('roles 5 through 8 can upload and delete employee documents', function (int $role) {
+    config(['payroll.tenant_code' => 'factoryv2']);
+    Storage::fake('payroll_s3');
+    Storage::fake('tenant_s3');
+    $user = User::factory()->create(['role' => $role]);
+    $employee = authorizationTestEmployee(['id_file_karyawan' => "DOCROLE{$role}"]);
+    $path = "employees/factoryv2/DOCROLE{$role}/ktp-01.pdf";
+
+    $this->actingAs($user)
+        ->post(route('admin.employees.files.store', $employee), [
+            'type' => 'ktp',
+            'file' => UploadedFile::fake()->create('ktp.pdf', 100, 'application/pdf'),
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect(Storage::disk('tenant_s3')->exists($path))->toBeTrue()
+        ->and(Storage::disk('payroll_s3')->exists($path))->toBeFalse()
+        ->and(Storage::disk('tenant_s3')->exists("Applicants/DOCROLE{$role}/ktp-01.pdf"))->toBeFalse();
+
+    $this->actingAs($user)
+        ->delete(route('admin.employees.files.destroy', $employee), ['path' => $path])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect(Storage::disk('tenant_s3')->exists($path))->toBeFalse()
+        ->and($employee->fresh())->not->toBeNull();
+
+    $this->actingAs($user)
+        ->get(route('admin.employees.show', $employee))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->has('files', 0));
+})->with([5, 6, 7, 8]);
+
+test('roles below 5 cannot upload or delete employee documents', function () {
+    Storage::fake('payroll_s3');
+    Storage::fake('tenant_s3');
+    $user = User::factory()->create(['role' => 4]);
+    $employee = authorizationTestEmployee(['id_file_karyawan' => 'DOCROLE4']);
+    $path = 'Applicants/DOCROLE4/ktp-01.pdf';
+    Storage::disk('payroll_s3')->put($path, 'document');
+
+    $this->actingAs($user)
+        ->post(route('admin.employees.files.store', $employee), [
+            'type' => 'ktp',
+            'file' => UploadedFile::fake()->create('ktp.pdf', 100, 'application/pdf'),
+        ])
         ->assertForbidden();
 
-    expect($employee->fresh())->not->toBeNull();
+    $this->actingAs($user)
+        ->delete(route('admin.employees.files.destroy', $employee), ['path' => $path])
+        ->assertForbidden();
+
+    expect(Storage::disk('payroll_s3')->exists($path))->toBeTrue();
+});
+
+test('employee document deletion cannot target another employee folder', function () {
+    Storage::fake('payroll_s3');
+    Storage::fake('tenant_s3');
+    $user = User::factory()->create(['role' => 5]);
+    $employee = authorizationTestEmployee(['id_file_karyawan' => 'DOCEMP1']);
+    authorizationTestEmployee(['id_file_karyawan' => 'DOCEMP2']);
+    $path = 'Applicants/DOCEMP2/ktp-01.pdf';
+    Storage::disk('payroll_s3')->put($path, 'other-employee-document');
+
+    $this->actingAs($user)
+        ->delete(route('admin.employees.files.destroy', $employee), ['path' => $path])
+        ->assertNotFound();
+
+    expect(Storage::disk('payroll_s3')->exists($path))->toBeTrue();
+});
+
+test('employee document deletion requires a path', function () {
+    Storage::fake('payroll_s3');
+    Storage::fake('tenant_s3');
+    $user = User::factory()->create(['role' => 5]);
+    $employee = authorizationTestEmployee(['id_file_karyawan' => 'DOCEMPTY']);
+    $path = 'Applicants/DOCEMPTY/ktp-01.pdf';
+    Storage::disk('payroll_s3')->put($path, 'document');
+
+    $this->actingAs($user)
+        ->delete(route('admin.employees.files.destroy', $employee))
+        ->assertSessionHasErrors('path');
+
+    expect(Storage::disk('payroll_s3')->exists($path))->toBeTrue();
+});
+
+test('employee document deletion falls back to the legacy source bucket', function () {
+    Storage::fake('payroll_s3');
+    Storage::fake('tenant_s3');
+    $user = User::factory()->create(['role' => 5]);
+    $employee = authorizationTestEmployee(['id_file_karyawan' => 'DOCLEGACY']);
+    $path = 'Applicants/DOCLEGACY/ktp-01.webp';
+    Storage::disk('payroll_s3')->put($path, 'legacy-document');
+
+    $this->actingAs($user)
+        ->delete(route('admin.employees.files.destroy', $employee), ['path' => $path])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect(Storage::disk('payroll_s3')->exists($path))->toBeFalse()
+        ->and(Storage::disk('tenant_s3')->exists($path))->toBeFalse();
 });
 
 test('senior admin can delete employee without approval', function () {

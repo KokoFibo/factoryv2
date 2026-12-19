@@ -1,5 +1,7 @@
 <?php
 
+$tenantCode = trim((string) env('TENANT_CODE', 'factoryv2'), '/');
+
 return [
 
     /*
@@ -47,6 +49,21 @@ return [
             'report' => false,
         ],
 
+        'tenant_s3' => [
+            'driver' => 's3',
+            'key' => env('TENANT_AWS_ACCESS_KEY_ID', env('PAYROLL_LEGACY_AWS_ACCESS_KEY_ID', env('PAYROLL_AWS_ACCESS_KEY_ID', env('AWS_ACCESS_KEY_ID')))),
+            'secret' => env('TENANT_AWS_SECRET_ACCESS_KEY', env('PAYROLL_LEGACY_AWS_SECRET_ACCESS_KEY', env('PAYROLL_AWS_SECRET_ACCESS_KEY', env('AWS_SECRET_ACCESS_KEY')))),
+            'region' => env('TENANT_AWS_DEFAULT_REGION', env('PAYROLL_LEGACY_AWS_DEFAULT_REGION', env('PAYROLL_AWS_DEFAULT_REGION', env('AWS_DEFAULT_REGION', 'ap-southeast-1')))),
+            'bucket' => env('TENANT_AWS_BUCKET'),
+            'root' => "tenants/{$tenantCode}",
+            'url' => env('TENANT_AWS_URL'),
+            'endpoint' => env('TENANT_AWS_ENDPOINT', env('PAYROLL_LEGACY_AWS_ENDPOINT', env('PAYROLL_AWS_ENDPOINT', env('AWS_ENDPOINT')))),
+            'use_path_style_endpoint' => env('TENANT_AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'visibility' => env('PAYROLL_FILE_VISIBILITY', 'private'),
+            'throw' => true,
+            'report' => false,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),
@@ -79,7 +96,7 @@ return [
             'key' => env('PAYROLL_LEGACY_AWS_ACCESS_KEY_ID', env('PAYROLL_AWS_ACCESS_KEY_ID', env('AWS_ACCESS_KEY_ID'))),
             'secret' => env('PAYROLL_LEGACY_AWS_SECRET_ACCESS_KEY', env('PAYROLL_AWS_SECRET_ACCESS_KEY', env('AWS_SECRET_ACCESS_KEY'))),
             'region' => env('PAYROLL_LEGACY_AWS_DEFAULT_REGION', env('PAYROLL_AWS_DEFAULT_REGION', env('AWS_DEFAULT_REGION', 'ap-southeast-1'))),
-            'bucket' => env('PAYROLL_LEGACY_AWS_BUCKET', 'yifang-payroll'),
+            'bucket' => env('SOURCE_AWS_BUCKET', 'yifang-payroll'),
             'url' => env('PAYROLL_LEGACY_AWS_URL', env('PAYROLL_AWS_URL')),
             'endpoint' => env('PAYROLL_LEGACY_AWS_ENDPOINT', env('PAYROLL_AWS_ENDPOINT', env('AWS_ENDPOINT'))),
             'use_path_style_endpoint' => env('PAYROLL_LEGACY_AWS_USE_PATH_STYLE_ENDPOINT', env('PAYROLL_AWS_USE_PATH_STYLE_ENDPOINT', false)),

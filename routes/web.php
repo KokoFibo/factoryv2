@@ -9,10 +9,13 @@ use App\Http\Controllers\Admin\AttendanceController;
 use App\Http\Controllers\Admin\AttendanceDatabaseImportController;
 use App\Http\Controllers\Admin\AttendanceImportController;
 use App\Http\Controllers\Admin\AttendanceScheduleGuideController;
+use App\Http\Controllers\Admin\BlacklistRecoveryController;
 use App\Http\Controllers\Admin\CalendarOverrideController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\DashboardDataController;
 use App\Http\Controllers\Admin\DeveloperSettingsController;
 use App\Http\Controllers\Admin\EmployeeController;
+use App\Http\Controllers\Admin\EmployeeDocumentCopyController;
 use App\Http\Controllers\Admin\EmployeeNotificationController;
 use App\Http\Controllers\Admin\GuideController;
 use App\Http\Controllers\Admin\LeaveRequestController;
@@ -52,6 +55,18 @@ Route::middleware('auth')->group(function () {
 
 Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/', DashboardController::class)->name('dashboard');
+    Route::prefix('/dashboard/data')->name('dashboard.data.')->group(function (): void {
+        Route::get('/monthly-employees', [DashboardDataController::class, 'monthlyEmployees'])
+            ->middleware('can:manage-payroll')
+            ->name('monthly-employees');
+        Route::middleware('can:access-dashboard-risk')->group(function (): void {
+            Route::get('/turnover', [DashboardDataController::class, 'turnover'])->name('turnover');
+            Route::get('/half-day', [DashboardDataController::class, 'halfDay'])->name('half-day');
+            Route::get('/absence-risk', [DashboardDataController::class, 'absenceRisk'])->name('absence-risk');
+            Route::get('/birthday-distribution', [DashboardDataController::class, 'birthdayDistribution'])
+                ->name('birthday-distribution');
+        });
+    });
     Route::get('/panduan', GuideController::class)->name('guide.index');
 
     Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
@@ -104,7 +119,14 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
     Route::put('/employees/{karyawan}', [EmployeeController::class, 'update'])->name('employees.update');
     Route::post('/employees/{karyawan}/reinstate', [EmployeeController::class, 'reinstate'])
         ->name('employees.reinstate');
+    Route::post('/employees/{karyawan}/resign', [EmployeeController::class, 'resign'])
+        ->name('employees.resign');
+    Route::post('/employees/{karyawan}/blacklist', [EmployeeController::class, 'blacklist'])
+        ->name('employees.blacklist');
+    Route::post('/employees/employment-status/bulk', [EmployeeController::class, 'bulkEmploymentStatus'])
+        ->name('employees.employment-status.bulk');
     Route::post('/employees/{karyawan}/files', [EmployeeController::class, 'storeFile'])->name('employees.files.store');
+    Route::delete('/employees/{karyawan}/files', [EmployeeController::class, 'destroyFile'])->name('employees.files.destroy');
     Route::delete('/employees/{karyawan}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
 
     Route::prefix('payroll-adjustments')->name('payroll-adjustments.')->group(function (): void {
@@ -288,6 +310,12 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
             ->name('developer-settings.leave-policy.update');
         Route::put('/developer-settings/bulk-leave-assignment', [DeveloperSettingsController::class, 'updateBulkLeaveAssignment'])
             ->name('developer-settings.bulk-leave-assignment.update');
+        Route::post('/developer-settings/blacklist-recovery/{karyawan}', [BlacklistRecoveryController::class, 'store'])
+            ->name('developer-settings.blacklist-recovery.store');
+        Route::get('/developer-settings/employee-document-copy/status', [EmployeeDocumentCopyController::class, 'status'])
+            ->name('developer-settings.employee-document-copy.status');
+        Route::post('/developer-settings/employee-document-copy', [EmployeeDocumentCopyController::class, 'store'])
+            ->name('developer-settings.employee-document-copy.store');
         Route::post('/developer-settings/leave-approvers/reassign', [DeveloperSettingsController::class, 'reassignLeaveApprover'])
             ->name('developer-settings.leave-approvers.reassign');
         Route::get('/developer-settings/leave-approvers/options', [DeveloperSettingsController::class, 'leaveApproverOptions'])

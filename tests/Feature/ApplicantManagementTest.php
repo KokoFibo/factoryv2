@@ -20,13 +20,14 @@ use Inertia\Testing\AssertableInertia as Assert;
 uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
-    config(['payroll.company_code' => 'factory']);
+    config(['payroll.tenant_code' => 'factory']);
     config([
         'services.presensi_internal.base_url' => 'https://presensi.test/api/v1',
         'services.presensi_internal.token' => 'service-token',
     ]);
     Storage::fake('applicant_s3');
     Storage::fake('payroll_s3');
+    Storage::fake('tenant_s3');
     Http::preventStrayRequests();
     Http::fake(function ($request) {
         if (str_ends_with($request->url(), '/internal/applicant-provisioning/remove')) {
@@ -122,7 +123,7 @@ test('accepting applicant creates employee without company and copies files', fu
         ->where('source_applicant_id', $applicant->id)
         ->firstOrFail();
     $acceptance = ApplicantAcceptanceEvent::query()->latest('id')->firstOrFail();
-    $bucketFiles = Storage::disk('payroll_s3')
+    $bucketFiles = Storage::disk('tenant_s3')
         ->allFiles("employees/factory/{$applicant->applicant_id}");
 
     expect($employee->nama)->toBe('Accepted Candidate')
@@ -175,7 +176,7 @@ test('accepting applicant creates employee without company and copies files', fu
         ->assertRedirect();
 
     expect(Karyawan::withoutGlobalScopes()->where('source_applicant_id', $applicant->id)->count())->toBe(1)
-        ->and(Storage::disk('payroll_s3')->allFiles("employees/factory/{$applicant->applicant_id}"))
+        ->and(Storage::disk('tenant_s3')->allFiles("employees/factory/{$applicant->applicant_id}"))
         ->toHaveCount(1)
         ->and(ApplicantAcceptanceEvent::query()->count())->toBe(1);
 });
@@ -293,7 +294,7 @@ test('acceptance can be undone within six hours and removes employee and presens
 
     $this->assertModelMissing($employee);
     expect($applicant->refresh()->recruitment_status)->toBe(ApplicantStatus::Applied)
-        ->and(Storage::disk('payroll_s3')->allFiles("employees/factory/{$applicant->applicant_id}"))->toBe([]);
+        ->and(Storage::disk('tenant_s3')->allFiles("employees/factory/{$applicant->applicant_id}"))->toBe([]);
     expect($event->refresh())
         ->undone_at->not->toBeNull()
         ->undone_by->toBe($admin->id);
@@ -352,12 +353,12 @@ test('failed presensi account provisioning rolls back applicant acceptance', fun
 
     expect($applicant->fresh()->recruitment_status)->toBe(ApplicantStatus::Applied)
         ->and(Karyawan::withoutGlobalScopes()->where('source_applicant_id', $applicant->id)->exists())->toBeFalse()
-        ->and(Storage::disk('payroll_s3')->allFiles("employees/factory/{$applicant->applicant_id}"))->toBe([]);
+        ->and(Storage::disk('tenant_s3')->allFiles("employees/factory/{$applicant->applicant_id}"))->toBe([]);
     expect(ApplicantAcceptanceEvent::query()->latest('id')->firstOrFail())
         ->integration_status->toBe('failed');
 });
 
-test('admin can upload a pdf employee document directly to the legacy bucket', function () {
+test('admin can upload a pdf employee document directly to the tenant bucket', function () {
     $company = createPayrollCompany('factory', 'Yifang Factory');
     $employee = createEmployee($company, ['id_file_karyawan' => 'APDOCUMENT1']);
     $admin = User::factory()->create(['role' => 6]);
@@ -373,7 +374,9 @@ test('admin can upload a pdf employee document directly to the legacy bucket', f
         ->assertRedirect()
         ->assertSessionHasNoErrors();
 
-    expect(Storage::disk('payroll_s3')->exists('Applicants/APDOCUMENT1/cv-01.pdf'))->toBeTrue();
+    expect(Storage::disk('tenant_s3')->exists('employees/factory/APDOCUMENT1/cv-01.pdf'))->toBeTrue()
+        ->and(Storage::disk('tenant_s3')->exists('Applicants/APDOCUMENT1/cv-01.pdf'))->toBeFalse()
+        ->and(Storage::disk('payroll_s3')->exists('employees/factory/APDOCUMENT1/cv-01.pdf'))->toBeFalse();
     File::delete($uploadPath);
 });
 
@@ -431,6 +434,7 @@ test('employee list is scoped to configured company and detail includes copied f
     $officePayroll = createPayrollCompany('office', 'Yifang Office');
     $factoryEmployee = createEmployee($factoryPayroll, [
         'nama' => 'Factory Employee',
+        'hp' => '081234567890',
         'id_file_karyawan' => 'DETAIL-001',
     ]);
     createEmployee($officePayroll, ['nama' => 'Office Employee']);
@@ -443,7 +447,8 @@ test('employee list is scoped to configured company and detail includes copied f
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('karyawans.total', 1)
-            ->where('karyawans.data.0.nama', 'Factory Employee'));
+            ->where('karyawans.data.0.nama', 'Factory Employee')
+            ->where('karyawans.data.0.hp', '081234567890'));
 
     $this->actingAs($user)
         ->get(route('admin.employees.show', $factoryEmployee->uuid))

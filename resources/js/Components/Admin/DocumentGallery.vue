@@ -1,6 +1,7 @@
 <script setup>
 import { router, usePage } from "@inertiajs/vue3";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useConfirm } from "primevue/useconfirm";
 
 const props = defineProps({
     title: { type: String, required: true },
@@ -16,6 +17,7 @@ const props = defineProps({
 });
 
 const page = usePage();
+const confirm = useConfirm();
 const previewVisible = ref(false);
 const activeIndex = ref(0);
 const zoom = ref(1);
@@ -23,8 +25,10 @@ const playing = ref(false);
 const uploading = ref(false);
 const uploadProgress = ref(0);
 const uploadError = ref("");
+const deleteError = ref("");
 const uploadAction = ref(null);
 const filePicker = ref(null);
+const deletingId = ref("");
 let playTimer = null;
 
 const previewFiles = computed(() => props.files.filter((file) => isImage(file) || isPdf(file)));
@@ -35,11 +39,21 @@ const activePdfUrl = computed(() => (
         : null
 ));
 const hasSlides = computed(() => previewFiles.value.length > 1);
-const canManageDocuments = computed(() => Number(page.props.auth?.user?.role) >= 6);
+const currentRole = computed(() => Number(page.props.auth?.user?.role));
+const canManageDocuments = computed(() => (
+    currentRole.value >= 5
+    && currentRole.value <= 8
+));
+const canBypassMutationLock = computed(() => currentRole.value >= 7);
 const canMutateDocuments = computed(() => (
     props.editable
     && canManageDocuments.value
-    && (Number(page.props.auth?.user?.role) >= 7 || !page.props.auth?.can?.mutationLocked)
+    && (canBypassMutationLock.value || !page.props.auth?.can?.mutationLocked)
+));
+const canDeleteDocuments = computed(() => (
+    Boolean(props.employee?.uuid)
+    && canManageDocuments.value
+    && (canBypassMutationLock.value || !page.props.auth?.can?.mutationLocked)
 ));
 const zoomLabel = computed(() => `${Math.round(zoom.value * 100)}%`);
 const documentGroups = computed(() => {
@@ -159,6 +173,39 @@ function openFile(file) {
     if (file.url) {
         window.open(file.url, "_blank", "noopener,noreferrer");
     }
+}
+
+function confirmDeleteDocument(file) {
+    confirm.require({
+        message: `Dokumen "${file.original_name}" akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.`,
+        header: "Hapus dokumen karyawan?",
+        icon: "pi pi-exclamation-triangle",
+        rejectLabel: "Batal",
+        acceptLabel: "Hapus Dokumen",
+        rejectClass: "p-button-secondary p-button-outlined",
+        acceptClass: "p-button-danger",
+        accept: () => deleteDocument(file),
+    });
+}
+
+function deleteDocument(file) {
+    if (!props.employee?.uuid || deletingId.value) {
+        return;
+    }
+
+    deleteError.value = "";
+    deletingId.value = file.id;
+
+    router.delete(route("admin.employees.files.destroy", { karyawan: props.employee.uuid }), {
+        data: { path: file.id },
+        preserveScroll: true,
+        onError: (errors) => {
+            deleteError.value = Object.values(errors)[0] || "Dokumen gagal dihapus.";
+        },
+        onFinish: () => {
+            deletingId.value = "";
+        },
+    });
 }
 
 function closePreview(visible) {
@@ -281,6 +328,9 @@ onBeforeUnmount(() => {
                     <Message v-if="uploadError" severity="error" :closable="false">
                         {{ uploadError }}
                     </Message>
+                    <Message v-if="deleteError" severity="error" :closable="false">
+                        {{ deleteError }}
+                    </Message>
 
                     <ProgressBar
                         v-if="uploading"
@@ -346,7 +396,25 @@ onBeforeUnmount(() => {
                                         <p class="mt-1 truncate text-xs text-slate-400">{{ file.original_name }}</p>
                                         <p v-if="file.file_size" class="mt-1 text-[11px] text-slate-400">{{ formatSize(file.file_size) }}</p>
                                     </div>
-                                    <Tag severity="secondary" value="Bucket lama · baca saja" />
+                                    <div class="flex items-center justify-between gap-2">
+                                        <Tag
+                                            severity="secondary"
+                                            :value="employee?.uuid ? 'Dokumen' : 'Bucket lama · baca saja'"
+                                        />
+                                        <Button
+                                            v-if="canDeleteDocuments"
+                                            icon="pi pi-trash"
+                                            text
+                                            rounded
+                                            size="small"
+                                            severity="danger"
+                                            :loading="deletingId === file.id"
+                                            :disabled="Boolean(deletingId)"
+                                            :aria-label="`Hapus ${file.original_name}`"
+                                            :title="`Hapus ${file.original_name}`"
+                                            @click="confirmDeleteDocument(file)"
+                                        />
+                                    </div>
                                 </div>
                             </article>
                         </div>

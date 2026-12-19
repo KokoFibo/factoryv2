@@ -14,7 +14,7 @@ defineProps({
 <template>
     <DocumentGallery
         title="Dokumen Karyawan"
-        :description="`${files.length.toLocaleString('id-ID')} dokumen tersimpan di bucket lama.`"
+        :description="`${files.length.toLocaleString('id-ID')} dokumen tersimpan di storage tenant.`"
         :employee="employee"
         :files="files"
         :error="error"

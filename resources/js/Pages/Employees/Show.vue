@@ -203,6 +203,7 @@ function dismissReinstateFeedback() {
                     </Card>
 
                     <EmployeeFileGallery
+                        :employee="employee"
                         :files="files"
                         :error="documentsError"
                     />

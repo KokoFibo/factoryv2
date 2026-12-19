@@ -5,7 +5,7 @@ namespace App\Models;
 use App\Enums\KaryawanStatus;
 use App\Enums\OutsourceType;
 use App\Enums\PayrollMethod;
-use App\Support\PayrollCompanyScope;
+use App\Support\TenantScope;
 use Database\Factories\KaryawanFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -131,7 +131,7 @@ class Karyawan extends Model
 
     protected static function booted(): void
     {
-        static::addGlobalScope(new PayrollCompanyScope);
+        static::addGlobalScope(new TenantScope);
 
         static::saving(function (Karyawan $karyawan): void {
             if ($karyawan->uuid === null) {

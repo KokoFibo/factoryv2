@@ -10,7 +10,7 @@ use App\Models\Etnis;
 use App\Models\Karyawan;
 use App\Models\User;
 use App\Support\PayrollAuditService;
-use App\Support\PayrollCompanyContext;
+use App\Support\TenantContext;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -22,7 +22,7 @@ class ApplicantAcceptanceService
     public const UNDO_HOURS = 6;
 
     public function __construct(
-        private readonly PayrollCompanyContext $companies,
+        private readonly TenantContext $tenant,
         private readonly ApplicantFileStorage $files,
         private readonly EmployeeDocumentStorage $documents,
         private readonly PayrollAuditService $audit,
@@ -319,7 +319,7 @@ class ApplicantAcceptanceService
 
     private function assertCompany(ApplicantData $applicant): string
     {
-        $companyCode = $this->companies->code();
+        $companyCode = $this->tenant->tenantCode();
         $applicant->loadMissing('company');
 
         if ($companyCode === null || $applicant->company?->code !== $companyCode) {

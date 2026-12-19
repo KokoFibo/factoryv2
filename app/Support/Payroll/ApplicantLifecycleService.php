@@ -7,14 +7,14 @@ use App\Models\ApplicantData;
 use App\Models\Karyawan;
 use App\Models\User;
 use App\Support\PayrollAuditService;
-use App\Support\PayrollCompanyContext;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class ApplicantLifecycleService
 {
     public function __construct(
-        private readonly PayrollCompanyContext $companies,
+        private readonly TenantContext $tenant,
         private readonly ApplicantAcceptanceService $acceptance,
         private readonly ApplicantFileStorage $files,
         private readonly PayrollAuditService $audit,
@@ -57,7 +57,7 @@ class ApplicantLifecycleService
     public function delete(ApplicantData $applicant, User $actor): void
     {
         $this->assertCompany($applicant);
-        $companyCode = (string) $this->companies->code();
+        $companyCode = (string) $this->tenant->tenantCode();
         $applicantId = $applicant->id;
         $applicantLabel = "{$applicant->applicant_id} - {$applicant->nama}";
 
@@ -90,7 +90,7 @@ class ApplicantLifecycleService
     private function assertCompany(ApplicantData $applicant): void
     {
         $applicant->loadMissing('company');
-        $companyCode = $this->companies->code();
+        $companyCode = $this->tenant->tenantCode();
 
         if ($companyCode === null || $applicant->company?->code !== $companyCode) {
             throw ValidationException::withMessages([

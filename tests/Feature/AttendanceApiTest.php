@@ -20,7 +20,7 @@ function attendanceApiToken(string $source, string $dbCode, int $nip, string $se
 
 beforeEach(function () {
     config([
-        'payroll.company_code' => 'factory',
+        'payroll.tenant_code' => 'factory',
         'services.attendance_api.secret' => 'attendance-secret',
         'services.attendance_api.source_uuid' => '11111111-1111-4111-8111-111111111111',
     ]);

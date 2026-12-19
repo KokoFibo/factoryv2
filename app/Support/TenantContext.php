@@ -5,15 +5,15 @@ namespace App\Support;
 use App\Models\Company;
 use LogicException;
 
-class PayrollCompanyContext
+class TenantContext
 {
     private ?Company $company = null;
 
     private bool $resolved = false;
 
-    public function code(): ?string
+    public function tenantCode(): ?string
     {
-        $code = trim((string) config('payroll.company_code'));
+        $code = trim((string) config('payroll.tenant_code'));
 
         return $code === '' ? null : $code;
     }
@@ -25,7 +25,7 @@ class PayrollCompanyContext
         }
 
         $this->resolved = true;
-        $code = $this->code();
+        $code = $this->tenantCode();
 
         if ($code === null) {
             return null;
@@ -45,7 +45,7 @@ class PayrollCompanyContext
     {
         return $this->company()
             ?? throw new LogicException(
-                'Kode payroll "'.($this->code() ?? '').'" belum terhubung ke company yang ada.',
+                'Kode tenant "'.($this->tenantCode() ?? '').'" belum terhubung ke company yang ada.',
             );
     }
 }

@@ -34,7 +34,12 @@ class KaryawanPolicy
 
     public function manageFiles(User $user, Karyawan $karyawan): bool
     {
-        return $this->isSeniorAdminOrHigher($user);
+        return $this->canManageEmployeeDocuments($user);
+    }
+
+    public function deleteFiles(User $user, Karyawan $karyawan): bool
+    {
+        return $this->canManageEmployeeDocuments($user);
     }
 
     private function isAdminOrHigher(User $user): bool
@@ -45,5 +50,10 @@ class KaryawanPolicy
     private function isSeniorAdminOrHigher(User $user): bool
     {
         return $user->role !== null && $user->role >= 6;
+    }
+
+    private function canManageEmployeeDocuments(User $user): bool
+    {
+        return in_array((int) $user->role, [5, 6, 7, 8], true);
     }
 }

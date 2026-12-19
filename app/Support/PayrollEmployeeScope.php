@@ -11,7 +11,7 @@ class PayrollEmployeeScope implements Scope
 {
     public function apply(Builder $builder, Model $model): void
     {
-        if (app(PayrollCompanyContext::class)->companyId() === null) {
+        if (app(TenantContext::class)->companyId() === null) {
             return;
         }
 

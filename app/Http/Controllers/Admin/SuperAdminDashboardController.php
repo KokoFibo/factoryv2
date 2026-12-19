@@ -6,6 +6,7 @@ use App\Enums\KaryawanStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Karyawan;
 use App\Support\Attendance\AttendanceManualHoursSettings;
+use App\Support\DashboardOverviewService;
 use App\Support\Payroll\AuditLogCenter;
 use App\Support\Payroll\MutationLock;
 use App\Support\Payroll\SalaryAdjustTemplateExporter;
@@ -25,13 +26,16 @@ class SuperAdminDashboardController extends Controller
         AuditLogCenter $auditCenter,
         MutationLock $lock,
         AttendanceManualHoursSettings $manualHoursSettings,
+        DashboardOverviewService $overviewService,
     ): Response {
         Gate::authorize('access-super-admin-dashboard');
 
         $query = $this->activeEmployeeQuery();
         $audit = $auditCenter->build($request);
+        $overview = $overviewService->overview($request);
 
         return Inertia::render('SuperAdmin/Dashboard', [
+            ...$overview,
             'readiness' => [
                 'eligibleEmployees' => (clone $query)->count(),
                 'missingDirectorate' => (clone $query)->whereNull('directorate_id')->count(),
@@ -41,7 +45,6 @@ class SuperAdminDashboardController extends Controller
                     ->count(),
             ],
             'roleName' => $request->user()?->assignedRole?->name ?? 'Privileged User',
-            'today' => now()->locale('id')->translatedFormat('d M Y'),
             'auditLogs' => $audit['logs'],
             'auditFilters' => $audit['filters'],
             'auditEventOptions' => $audit['eventOptions'],

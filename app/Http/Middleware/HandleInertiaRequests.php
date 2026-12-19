@@ -78,7 +78,7 @@ class HandleInertiaRequests extends Middleware
                     'app.company_name',
                     now()->addMinutes(10),
                     fn (): string => Setting::query()->where('key', 'company_name')->value('value')
-                        ?? config('payroll.company_name', 'Payroll Workspace'),
+                        ?? config('payroll.tenant_name', 'Payroll Workspace'),
                 ),
             ],
         ];
