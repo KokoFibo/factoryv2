@@ -18,3 +18,20 @@ test('source database must be configured', function () {
     expect(fn () => (new KaryawanMigrationService)->sourceDatabase())
         ->toThrow(RuntimeException::class, 'DB_SOURCE_DATABASE belum dikonfigurasi.');
 });
+
+test('master data payload preserves the source id only when requested', function (bool $preserveSourceIds, array $expectedPayload) {
+    $method = new ReflectionMethod(KaryawanMigrationService::class, 'masterDataPayload');
+    $method->setAccessible(true);
+
+    $payload = $method->invoke(
+        new KaryawanMigrationService,
+        ['name' => 'Company A'],
+        (object) ['id' => '42'],
+        $preserveSourceIds,
+    );
+
+    expect($payload)->toBe($expectedPayload);
+})->with([
+    'preserve source id' => [true, ['id' => 42, 'name' => 'Company A']],
+    'generate target id' => [false, ['name' => 'Company A']],
+]);
