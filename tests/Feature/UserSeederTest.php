@@ -10,10 +10,10 @@ test('user seeder creates the configured development accounts', function () {
     $accounts = [
         'supervisor@gmail.com' => ['Supervisor', 3, true],
         'manager@gmail.com' => ['Manager', 4, true],
-        'kokonacci@gmail.com' => ['Developer', 8, false],
-        'super@gmail.com' => ['Super Admin', 7, false],
-        'senior@gmail.com' => ['Senior Admin', 6, false],
-        'admin@gmail.com' => ['Admin', 5, false],
+        'kokonacci@gmail.com' => ['Developer', 8, true],
+        'super@gmail.com' => ['Super Admin', 7, true],
+        'senior@gmail.com' => ['Senior Admin', 6, true],
+        'admin@gmail.com' => ['Admin', 5, true],
         'funghuang@yahoo.com' => ['Rudy Chan', 7, true],
         'viayifang25@gmail.com' => ['Novia Nurullita', 6, true],
         'nukemutiarask@gmail.com' => ['Nuke Mutiara Sukma', 5, true],
@@ -45,7 +45,7 @@ test('user seeder does not duplicate accounts when run repeatedly', function () 
     expect(User::query()->count())->toBe(14);
 });
 
-test('user seeder resets seeded account passwords when run repeatedly', function () {
+test('user seeder resets passwords and requires a password change when run repeatedly', function () {
     $this->seed(UserSeeder::class);
     $user = User::query()->where('email', 'funghuang@yahoo.com')->firstOrFail();
     $user->forceFill([
@@ -56,18 +56,18 @@ test('user seeder resets seeded account passwords when run repeatedly', function
     $this->seed(UserSeeder::class);
 
     expect($user->refresh())
-        ->must_change_password->toBeFalse()
+        ->must_change_password->toBeTrue()
         ->and(Hash::check('12345678', $user->password))->toBeTrue();
 });
 
-test('user seeder keeps legacy admin accounts exempt from forced password changes', function () {
+test('user seeder requires existing seeded accounts to change their password', function () {
     $this->seed(UserSeeder::class);
     $user = User::query()->where('email', 'admin@gmail.com')->firstOrFail();
-    $user->forceFill(['must_change_password' => true])->save();
+    $user->forceFill(['must_change_password' => false])->save();
 
     $this->seed(UserSeeder::class);
 
-    expect($user->refresh()->must_change_password)->toBeFalse()
+    expect($user->refresh()->must_change_password)->toBeTrue()
         ->and(Hash::check('12345678', $user->password))->toBeTrue();
 });
 
@@ -90,7 +90,7 @@ test('seeded account can authenticate with the configured password', function (s
     'new senior admin' => ['merievyzen14@gmail.com'],
 ]);
 
-test('legacy seeded admins are not forced to change their password', function (string $email) {
+test('seeded admins are forced to change their password before accessing admin pages', function (string $email) {
     $this->seed(UserSeeder::class);
     $user = User::query()->where('email', $email)->firstOrFail();
 
@@ -99,9 +99,11 @@ test('legacy seeded admins are not forced to change their password', function (s
         'password' => '12345678',
     ])->assertRedirect(route('admin.dashboard'));
 
+    $this->assertAuthenticatedAs($user);
+
     $this->actingAs($user)
         ->get('/admin')
-        ->assertOk();
+        ->assertRedirect(route('password.change-required'));
 })->with([
     'developer' => ['kokonacci@gmail.com'],
     'super admin' => ['super@gmail.com'],

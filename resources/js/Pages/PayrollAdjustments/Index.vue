@@ -534,7 +534,13 @@ function periodLabel(adjustment) {
                                 <InputNumber v-model="item.amount" mode="currency" currency="IDR" locale="id-ID" :min="1" class="w-full" input-class="w-full" />
                             </FormField>
                             <FormField label="Jadwal" :error="itemError(index, 'schedule_type')" required>
-                                <SelectButton v-model="item.schedule_type" :options="options.schedules" option-label="label" option-value="value" class="w-full" />
+                                <SelectButton
+                                    v-model="item.schedule_type"
+                                    :options="options.schedules"
+                                    option-label="label"
+                                    option-value="value"
+                                    class="payroll-schedule-select w-full"
+                                />
                             </FormField>
                         </div>
 
@@ -577,7 +583,7 @@ function periodLabel(adjustment) {
                     @click="addAdjustmentRow"
                 />
 
-                <Message severity="info" :closable="false">
+                <Message severity="info" :closable="false" class="payroll-schedule-note">
                     Recurring diterapkan sekali per bulan. Sekali diterapkan satu kali. THR/tahunan diterapkan sekali per tahun pada bulan tanggal mulai.
                 </Message>
 
