@@ -10,7 +10,9 @@ import EmptyState from "@/Components/Admin/EmptyState.vue";
 import AttendanceBulkCorrectionPanel from "@/Components/Admin/DeveloperSettings/AttendanceBulkCorrectionPanel.vue";
 import AnnualLeavePolicyPanel from "@/Components/Admin/DeveloperSettings/AnnualLeavePolicyPanel.vue";
 import AttendanceCleanupPanel from "@/Components/Admin/DeveloperSettings/AttendanceCleanupPanel.vue";
+import BlacklistRecoveryPanel from "@/Components/Admin/DeveloperSettings/BlacklistRecoveryPanel.vue";
 import CalendarOverridePanel from "@/Components/Admin/DeveloperSettings/CalendarOverridePanel.vue";
+import EmployeeDocumentCopyPanel from "@/Components/Admin/DeveloperSettings/EmployeeDocumentCopyPanel.vue";
 import LegacySalaryHistoryPanel from "@/Components/Admin/DeveloperSettings/LegacySalaryHistoryPanel.vue";
 import LeaveApproverReassignmentPanel from "@/Components/Admin/DeveloperSettings/LeaveApproverReassignmentPanel.vue";
 import PayrollAdjustmentImportPanel from "@/Components/Admin/DeveloperSettings/PayrollAdjustmentImportPanel.vue";
@@ -51,6 +53,7 @@ const props = defineProps({
     bulkLeaveAssignment: { type: Object, required: true },
     leaveApproverAssignments: { type: Object, required: true },
     annualLeavePolicies: { type: Array, required: true },
+    blacklistRecoveryEmployees: { type: Array, required: true },
 });
 
 const confirm = useConfirm();
@@ -102,6 +105,8 @@ const resourceVisuals = {
 
 const navigationItems = computed(() => [
     { value: "server-health", section: "server-health", label: "Server Health", caption: "SSE on-demand", icon: "pi pi-server" },
+    { value: "blacklist-recovery", section: "blacklist-recovery", label: "Pemulihan Blacklist", caption: "Buat ulang akun Presensi", icon: "pi pi-refresh" },
+    { value: "employee-document-copy", section: "employee-document-copy", label: "Copy Dokumen Karyawan", caption: "SOURCE → TENANT", icon: "pi pi-copy" },
     { value: "payroll-adjustment-import", section: "payroll-adjustment-import", label: "Import Bonus & Potongan", caption: "bonuspotongans source", icon: "pi pi-database" },
     { value: "legacy-salary-history", section: "legacy-salary-history", label: "Riwayat Gaji Lama", caption: "payrolls source", icon: "pi pi-history" },
     { value: "leave-settings", section: "leave-settings", label: "Pengaturan Cuti", caption: "Fitur, kebijakan & atasan", icon: "pi pi-calendar" },
@@ -591,6 +596,14 @@ function copyMasterData() {
 
             <section v-if="section === 'server-health'" class="space-y-4">
                 <ServerHealthMonitor />
+            </section>
+
+            <section v-show="section === 'blacklist-recovery'" class="space-y-4">
+                <BlacklistRecoveryPanel :employees="blacklistRecoveryEmployees" />
+            </section>
+
+            <section v-show="section === 'employee-document-copy'" class="space-y-4">
+                <EmployeeDocumentCopyPanel :active="section === 'employee-document-copy'" />
             </section>
 
             <section v-show="section === 'payroll-adjustment-import'" class="space-y-4">

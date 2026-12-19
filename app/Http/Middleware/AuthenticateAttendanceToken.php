@@ -40,14 +40,14 @@ class AuthenticateAttendanceToken
         $sourceUuid = trim((string) config('services.attendance_api.source_uuid', ''));
 
         if ($sourceUuid === '') {
-            $sourceUuid = Uuid::uuid5(Uuid::NAMESPACE_URL, 'presensi-api:'.config('payroll.company_code'))->toString();
+            $sourceUuid = Uuid::uuid5(Uuid::NAMESPACE_URL, 'presensi-api:'.config('payroll.tenant_code'))->toString();
         }
 
         if (($payload['source'] ?? null) !== $sourceUuid || (string) $request->route('source') !== $sourceUuid) {
             return response()->json(['message' => 'Sumber payroll tidak cocok.'], 401);
         }
 
-        if (($payload['db_code'] ?? null) !== config('payroll.company_code')) {
+        if (($payload['db_code'] ?? null) !== config('payroll.tenant_code')) {
             return response()->json(['message' => 'Company attendance tidak cocok.'], 401);
         }
 

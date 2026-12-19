@@ -4,8 +4,11 @@ namespace App\Support;
 
 use App\Enums\KaryawanStatus;
 use App\Models\AttendanceRecord;
+use App\Models\CalendarOverride;
 use App\Models\Karyawan;
+use App\Models\NationalHoliday;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 
 class DashboardMetricsService
 {
@@ -43,6 +46,422 @@ class DashboardMetricsService
             ->all();
 
         return compact('total', 'items');
+    }
+
+    /**
+     * @return array{
+     *     birthday_distribution: array{
+     *         total: int,
+     *         months: list<array{month: int, label: string, total: int, percentage: float}>
+     *     },
+     *     birthdays: list<array<string, mixed>>,
+     *     new_employees: list<array<string, mixed>>,
+     *     resigned_employees: list<array<string, mixed>>,
+     *     absent_over_three_days: list<array<string, mixed>>
+     * }
+     */
+    public function employeeHighlights(CarbonImmutable $month): array
+    {
+        return [
+            'birthday_distribution' => $this->birthdayDistribution(),
+            'birthdays' => $this->birthdaysForMonth($month),
+            'new_employees' => $this->newEmployeesForMonth($month),
+            'resigned_employees' => $this->resignedEmployeesForMonth($month),
+            'absent_over_three_days' => $this->absentEmployeesOverThreeDays(),
+        ];
+    }
+
+    /**
+     * @return array{
+     *     birthdays: list<array<string, mixed>>,
+     *     new_employees: list<array<string, mixed>>,
+     *     resigned_employees: list<array<string, mixed>>
+     * }
+     */
+    public function monthlyEmployeeHighlights(CarbonImmutable $month): array
+    {
+        return [
+            'birthdays' => $this->birthdaysForMonth($month),
+            'new_employees' => $this->newEmployeesForMonth($month),
+            'resigned_employees' => $this->resignedEmployeesForMonth($month),
+        ];
+    }
+
+    /**
+     * @return array{
+     *     total: int,
+     *     months: list<array{month: int, label: string, total: int, percentage: float}>
+     * }
+     */
+    public function birthdayDistribution(): array
+    {
+        $employees = Karyawan::query()
+            ->whereIn('status_karyawan', KaryawanStatus::valuesForFilter('active'))
+            ->whereNotNull('tanggal_lahir')
+            ->get(['id', 'tanggal_lahir']);
+        $counts = array_fill(1, 12, 0);
+
+        foreach ($employees as $employee) {
+            $counts[$employee->tanggal_lahir->month]++;
+        }
+
+        $total = $employees->count();
+        $months = collect(range(1, 12))
+            ->map(function (int $month) use ($counts, $total): array {
+                $count = $counts[$month];
+
+                return [
+                    'month' => $month,
+                    'label' => CarbonImmutable::create(2024, $month, 1)
+                        ->locale('id')
+                        ->translatedFormat('F'),
+                    'total' => $count,
+                    'percentage' => $total > 0
+                        ? round(($count / $total) * 100, 1)
+                        : 0.0,
+                ];
+            })
+            ->all();
+
+        return compact('total', 'months');
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function birthdaysForMonth(CarbonImmutable $month): array
+    {
+        return Karyawan::query()
+            ->whereIn('status_karyawan', KaryawanStatus::valuesForFilter('active'))
+            ->whereNotNull('tanggal_lahir')
+            ->whereMonth('tanggal_lahir', $month->month)
+            ->with([
+                'company:id,name',
+                'department:id,name',
+            ])
+            ->get([
+                'id',
+                'uuid',
+                'nip',
+                'nama',
+                'status_karyawan',
+                'tanggal_lahir',
+                'company_id',
+                'department_id',
+            ])
+            ->sortBy(fn (Karyawan $employee): array => [
+                $employee->tanggal_lahir->day,
+                $employee->nama,
+            ])
+            ->values()
+            ->map(fn (Karyawan $employee): array => [
+                ...$this->employeeHighlightRow($employee),
+                'tanggal_lahir' => $employee->tanggal_lahir->toDateString(),
+            ])
+            ->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function newEmployeesForMonth(CarbonImmutable $month): array
+    {
+        return Karyawan::query()
+            ->whereBetween('tanggal_bergabung', [
+                $month->startOfMonth()->toDateString(),
+                $month->endOfMonth()->toDateString(),
+            ])
+            ->with([
+                'company:id,name',
+                'department:id,name',
+            ])
+            ->orderByDesc('tanggal_bergabung')
+            ->orderBy('nama')
+            ->get([
+                'id',
+                'uuid',
+                'nip',
+                'nama',
+                'status_karyawan',
+                'tanggal_bergabung',
+                'company_id',
+                'department_id',
+            ])
+            ->map(fn (Karyawan $employee): array => [
+                ...$this->employeeHighlightRow($employee),
+                'tanggal_bergabung' => $employee->tanggal_bergabung->toDateString(),
+            ])
+            ->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function resignedEmployeesForMonth(CarbonImmutable $month): array
+    {
+        return Karyawan::query()
+            ->where('status_karyawan', KaryawanStatus::Resigned->value)
+            ->whereBetween('tanggal_resigned', [
+                $month->startOfMonth()->toDateString(),
+                $month->endOfMonth()->toDateString(),
+            ])
+            ->with([
+                'company:id,name',
+                'department:id,name',
+            ])
+            ->orderByDesc('tanggal_resigned')
+            ->orderBy('nama')
+            ->get([
+                'id',
+                'uuid',
+                'nip',
+                'nama',
+                'status_karyawan',
+                'tanggal_resigned',
+                'company_id',
+                'department_id',
+            ])
+            ->map(fn (Karyawan $employee): array => [
+                ...$this->employeeHighlightRow($employee),
+                'tanggal_resigned' => $employee->tanggal_resigned->toDateString(),
+            ])
+            ->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function absenceRisk(): array
+    {
+        $today = CarbonImmutable::today();
+        $windowStart = $today->subDays(59);
+        $employees = Karyawan::query()
+            ->whereIn('status_karyawan', KaryawanStatus::valuesForFilter('active'))
+            ->where(function ($query) use ($today): void {
+                $query->whereNull('tanggal_bergabung')
+                    ->orWhereDate('tanggal_bergabung', '<', $today->toDateString());
+            })
+            ->with([
+                'company:id,name',
+                'department:id,name',
+            ])
+            ->orderBy('nama')
+            ->get([
+                'id',
+                'uuid',
+                'nip',
+                'nama',
+                'hp',
+                'status_karyawan',
+                'tanggal_bergabung',
+                'company_id',
+                'directorate_id',
+                'department_id',
+            ]);
+
+        if ($employees->isEmpty()) {
+            return [];
+        }
+
+        $records = AttendanceRecord::query()
+            ->whereIn('karyawan_id', $employees->pluck('id'))
+            ->whereBetween('attendance_date', [
+                $windowStart->toDateString(),
+                $today->toDateString(),
+            ])
+            ->get(['karyawan_id', 'attendance_date', 'status'])
+            ->groupBy('karyawan_id')
+            ->map(fn (Collection $rows): Collection => $rows->keyBy(
+                fn (AttendanceRecord $record): string => $record->attendance_date->toDateString(),
+            ));
+        $lastAttendance = AttendanceRecord::query()
+            ->whereIn('karyawan_id', $employees->pluck('id'))
+            ->whereIn('status', ['present', 'late', 'remote'])
+            ->selectRaw('karyawan_id, MAX(attendance_date) as last_attendance_date')
+            ->groupBy('karyawan_id')
+            ->pluck('last_attendance_date', 'karyawan_id');
+        $calendar = $this->workingCalendar($employees, $windowStart, $today);
+
+        return $employees
+            ->map(function (Karyawan $employee) use (
+                $calendar,
+                $lastAttendance,
+                $records,
+                $today,
+                $windowStart,
+            ): ?array {
+                $employeeRecords = $records->get($employee->id, collect());
+                $cursor = $today->subDay();
+                $consecutiveAbsences = 0;
+                $joinedOn = $employee->tanggal_bergabung?->toImmutable();
+
+                while ($cursor->greaterThanOrEqualTo($windowStart)) {
+                    if ($joinedOn !== null && $cursor->lessThan($joinedOn)) {
+                        break;
+                    }
+
+                    if (! $this->isWorkingDay($employee, $cursor, $calendar)) {
+                        $cursor = $cursor->subDay();
+
+                        continue;
+                    }
+
+                    $record = $employeeRecords->get($cursor->toDateString());
+
+                    if (
+                        $record !== null
+                        && $record->status !== 'absent'
+                    ) {
+                        break;
+                    }
+
+                    $consecutiveAbsences++;
+                    $cursor = $cursor->subDay();
+                }
+
+                if ($consecutiveAbsences <= 3) {
+                    return null;
+                }
+
+                return [
+                    ...$this->employeeHighlightRow($employee),
+                    'hp' => $employee->hp,
+                    'absent_working_days' => $consecutiveAbsences,
+                    'last_attendance_date' => $lastAttendance->get($employee->id),
+                ];
+            })
+            ->filter()
+            ->sortByDesc('absent_working_days')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function absentEmployeesOverThreeDays(): array
+    {
+        return $this->absenceRisk();
+    }
+
+    /**
+     * @param  Collection<int, Karyawan>  $employees
+     * @return array{
+     *     holiday_dates: array<string, true>,
+     *     overrides: Collection<string, Collection<int, CalendarOverride>>
+     * }
+     */
+    private function workingCalendar(
+        Collection $employees,
+        CarbonImmutable $start,
+        CarbonImmutable $end,
+    ): array {
+        $holidayDates = [];
+        $holidays = NationalHoliday::query()
+            ->where('country_code', 'ID')
+            ->where('is_active', true)
+            ->whereDate('starts_on', '<=', $end->toDateString())
+            ->where(function ($query) use ($start): void {
+                $query->whereNull('ends_on')
+                    ->orWhereDate('ends_on', '>=', $start->toDateString());
+            })
+            ->get(['starts_on', 'ends_on']);
+
+        foreach ($holidays as $holiday) {
+            $cursor = $holiday->starts_on->toImmutable();
+            $holidayEnd = ($holiday->ends_on ?? $holiday->starts_on)->toImmutable();
+
+            if ($cursor->lessThan($start)) {
+                $cursor = $start;
+            }
+
+            if ($holidayEnd->greaterThan($end)) {
+                $holidayEnd = $end;
+            }
+
+            while ($cursor->lessThanOrEqualTo($holidayEnd)) {
+                $holidayDates[$cursor->toDateString()] = true;
+                $cursor = $cursor->addDay();
+            }
+        }
+
+        $companyIds = $employees->pluck('company_id')->filter()->unique()->values();
+        $overrides = $companyIds->isEmpty()
+            ? collect()
+            : CalendarOverride::query()
+                ->whereIn('company_id', $companyIds)
+                ->whereBetween('calendar_date', [
+                    $start->toDateString(),
+                    $end->toDateString(),
+                ])
+                ->get()
+                ->groupBy(
+                    fn (CalendarOverride $override): string => $override->company_id
+                        .'|'
+                        .$override->calendar_date->toDateString(),
+                );
+
+        return [
+            'holiday_dates' => $holidayDates,
+            'overrides' => $overrides,
+        ];
+    }
+
+    /**
+     * @param  array{
+     *     holiday_dates: array<string, true>,
+     *     overrides: Collection<string, Collection<int, CalendarOverride>>
+     * }  $calendar
+     */
+    private function isWorkingDay(
+        Karyawan $employee,
+        CarbonImmutable $date,
+        array $calendar,
+    ): bool {
+        if ($employee->company_id !== null) {
+            $override = $calendar['overrides']
+                ->get($employee->company_id.'|'.$date->toDateString(), collect())
+                ->filter(fn (CalendarOverride $candidate): bool => (
+                    $candidate->directorate_id === null
+                    || $candidate->directorate_id === $employee->directorate_id
+                ) && (
+                    $candidate->department_id === null
+                    || $candidate->department_id === $employee->department_id
+                ))
+                ->sortByDesc(fn (CalendarOverride $candidate): array => [
+                    ($candidate->directorate_id !== null ? 1 : 0)
+                        + ($candidate->department_id !== null ? 2 : 0),
+                    $candidate->id,
+                ])
+                ->first();
+
+            if ($override !== null) {
+                return ! $override->is_holiday_pay;
+            }
+        }
+
+        if (isset($calendar['holiday_dates'][$date->toDateString()])) {
+            return false;
+        }
+
+        return ! $date->isSunday();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function employeeHighlightRow(Karyawan $employee): array
+    {
+        return [
+            'id' => $employee->id,
+            'uuid' => $employee->uuid,
+            'nip' => $employee->nip,
+            'nama' => $employee->nama,
+            'status' => $employee->status_karyawan?->value,
+            'status_label' => $employee->status_karyawan?->displayLabel(),
+            'company_name' => $employee->company?->name ?? 'Tanpa Company',
+            'department_name' => $employee->department?->name,
+        ];
     }
 
     /**

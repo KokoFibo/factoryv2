@@ -198,7 +198,7 @@ test('developer can configure leave eligibility and approval flow', function () 
 
 test('developer can bulk assign leave manager and supervisor to all active employees', function () {
     config([
-        'payroll.company_code' => 'factoryv2',
+        'payroll.tenant_code' => 'factoryv2',
         'services.presensi_internal.base_url' => 'https://presensi.test/api/v1',
         'services.presensi_internal.token' => 'service-token',
     ]);

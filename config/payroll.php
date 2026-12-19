@@ -1,14 +1,18 @@
 <?php
 
 return [
-    'company_code' => env('PAYROLL_COMPANY_CODE', 'factoryv2'),
-    'company_name' => env('PAYROLL_COMPANY_NAME', 'Yifang Factory'),
+    'tenant_code' => env('TENANT_CODE', 'factoryv2'),
+    'tenant_name' => env('TENANT_NAME', 'Yifang Factory'),
     'seed_user_password' => env('PAYROLL_SEED_USER_PASSWORD', '12345678'),
     'currency' => 'IDR',
     'files' => [
         'visibility' => env('PAYROLL_FILE_VISIBILITY', 'private'),
         'url_ttl_minutes' => (int) env('PAYROLL_FILE_URL_TTL_MINUTES', 10),
         'legacy_prefix' => env('PAYROLL_FILE_LEGACY_PREFIX', 'Applicants'),
+        'employee_document_source_fallback' => (bool) env(
+            'EMPLOYEE_DOCUMENTS_SOURCE_FALLBACK',
+            true,
+        ),
     ],
     'applicant_document_labels' => [
         'ktp' => 'KTP / Passport',
@@ -46,7 +50,7 @@ return [
         'general' => [
             'company_name' => [
                 'label' => 'Nama Organisasi',
-                'value' => env('PAYROLL_COMPANY_NAME', 'Yifang Factory'),
+                'value' => env('TENANT_NAME', 'Yifang Factory'),
                 'type' => 'string',
             ],
         ],

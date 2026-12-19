@@ -16,7 +16,7 @@ use App\Support\Attendance\AttendanceScheduleResolver;
 use App\Support\Attendance\CalendarOverrideResolver;
 use App\Support\Attendance\NationalHolidayResolver;
 use App\Support\Attendance\SpecialWorkScheduleResolver;
-use App\Support\PayrollCompanyContext;
+use App\Support\TenantContext;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Vite;
@@ -29,7 +29,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->scoped(PayrollCompanyContext::class, fn (): PayrollCompanyContext => new PayrollCompanyContext);
+        $this->app->scoped(TenantContext::class, fn (): TenantContext => new TenantContext);
 
         $this->app->bind(
             AttendanceScheduleResolver::class,
@@ -70,6 +70,11 @@ class AppServiceProvider extends ServiceProvider
         Gate::define(
             'access-senior-admin-dashboard',
             fn (User $user): bool => in_array((int) $user->role, [6, 8], true),
+        );
+
+        Gate::define(
+            'access-dashboard-risk',
+            fn (User $user): bool => in_array((int) $user->role, [6, 7, 8], true),
         );
 
         Gate::define(

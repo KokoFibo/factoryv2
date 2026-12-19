@@ -44,7 +44,7 @@ function leaveWorkflowEmployee(Company $company, array $overrides = []): Karyawa
 beforeEach(function (): void {
     Queue::fake();
     config([
-        'payroll.company_code' => 'factoryv2',
+        'payroll.tenant_code' => 'factoryv2',
         'services.attendance_api.secret' => 'attendance-secret',
         'services.attendance_api.source_uuid' => '11111111-1111-4111-8111-111111111111',
     ]);

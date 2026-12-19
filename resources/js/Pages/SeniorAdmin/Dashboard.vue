@@ -1,12 +1,18 @@
 <script setup>
 import { Head } from "@inertiajs/vue3";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
+import DashboardOverviewPanels from "@/Components/Admin/DashboardOverviewPanels.vue";
+import DashboardRiskPanels from "@/Components/Admin/DashboardRiskPanels.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import PayrollAuditPanel from "@/Components/Admin/SuperAdmin/PayrollAuditPanel.vue";
 
 defineProps({
     roleName: { type: String, required: true },
     today: { type: String, required: true },
+    stats: { type: Object, required: true },
+    dashboardMonth: { type: Object, required: true },
+    educationStats: { type: Object, required: true },
+    employeeHighlights: { type: Object, required: true },
     auditLogs: { type: Object, required: true },
     auditFilters: { type: Object, required: true },
     auditEventOptions: { type: Array, required: true },
@@ -31,6 +37,17 @@ defineProps({
                     </Tag>
                 </template>
             </PageHeader>
+
+            <DashboardOverviewPanels
+                :stats="stats"
+                :education-stats="educationStats"
+                :employee-highlights="employeeHighlights"
+            />
+
+            <DashboardRiskPanels
+                :dashboard-month="dashboardMonth"
+                :today="today"
+            />
 
             <PayrollAuditPanel
                 :logs="auditLogs"

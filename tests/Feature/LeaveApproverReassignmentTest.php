@@ -11,7 +11,7 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function (): void {
     config([
-        'payroll.company_code' => 'factory',
+        'payroll.tenant_code' => 'factory',
         'services.presensi_internal.base_url' => 'https://presensi.test/api/v1',
         'services.presensi_internal.token' => 'service-token',
     ]);

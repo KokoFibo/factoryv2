@@ -23,6 +23,7 @@ use App\Support\Attendance\AttendanceCleanupService;
 use App\Support\Attendance\AttendancePolicySettings;
 use App\Support\Attendance\LeavePolicySettings;
 use App\Support\MasterDataResources;
+use App\Support\Payroll\BlacklistRecoveryService;
 use App\Support\Payroll\KaryawanEmploymentService;
 use App\Support\Payroll\KaryawanMigrationService;
 use App\Support\Payroll\LegacySalaryHistoryImportService;
@@ -50,6 +51,7 @@ class DeveloperSettingsController extends Controller
         AdminSalaryVisibility $salaryVisibility,
         AttendancePolicySettings $attendancePolicySettings,
         LeavePolicySettings $leavePolicySettings,
+        BlacklistRecoveryService $blacklistRecovery,
     ): Response {
         Gate::authorize('access-developer-settings');
 
@@ -76,6 +78,8 @@ class DeveloperSettingsController extends Controller
             'leave-settings',
             'legacy-salary-history',
             'payroll-adjustment-import',
+            'blacklist-recovery',
+            'employee-document-copy',
         ], true)) {
             $initialSection = 'master';
         }
@@ -327,7 +331,7 @@ class DeveloperSettingsController extends Controller
             ->all();
         $applicationSettings = [
             'company_name' => Setting::query()->where('key', 'company_name')->value('value')
-                ?? config('payroll.company_name'),
+                ?? config('payroll.tenant_name'),
             'jp_salary_cap' => (int) (
                 Setting::query()->where('key', 'jp_salary_cap')->value('value')
                 ?? config('payroll.settings.payroll.jp_salary_cap.value')
@@ -396,6 +400,7 @@ class DeveloperSettingsController extends Controller
             'activeEmployeeCount' => $activeEmployeeCount,
             'bulkLeaveAssignment' => $bulkLeaveAssignment,
             'leaveApproverAssignments' => $this->leaveApproverAssignments(),
+            'blacklistRecoveryEmployees' => $blacklistRecovery->candidates(),
             'specialWorkSchedules' => $specialWorkSchedules,
             'regularWorkSchedules' => $regularWorkSchedules,
             'scheduleGuide' => [

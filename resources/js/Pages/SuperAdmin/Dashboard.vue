@@ -3,6 +3,8 @@ import { computed, ref } from "vue";
 import { Head, useForm } from "@inertiajs/vue3";
 import { useConfirm } from "primevue/useconfirm";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
+import DashboardOverviewPanels from "@/Components/Admin/DashboardOverviewPanels.vue";
+import DashboardRiskPanels from "@/Components/Admin/DashboardRiskPanels.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import PayrollAuditPanel from "@/Components/Admin/SuperAdmin/PayrollAuditPanel.vue";
 
@@ -10,6 +12,10 @@ const props = defineProps({
     readiness: { type: Object, required: true },
     roleName: { type: String, required: true },
     today: { type: String, required: true },
+    stats: { type: Object, required: true },
+    dashboardMonth: { type: Object, required: true },
+    educationStats: { type: Object, required: true },
+    employeeHighlights: { type: Object, required: true },
     auditLogs: { type: Object, required: true },
     auditFilters: { type: Object, required: true },
     auditEventOptions: { type: Array, required: true },
@@ -119,6 +125,17 @@ function confirmManualHoursSetting(enabled) {
                     </Tag>
                 </template>
             </PageHeader>
+
+            <DashboardOverviewPanels
+                :stats="stats"
+                :education-stats="educationStats"
+                :employee-highlights="employeeHighlights"
+            />
+
+            <DashboardRiskPanels
+                :dashboard-month="dashboardMonth"
+                :today="today"
+            />
 
             <Card
                 class="border"

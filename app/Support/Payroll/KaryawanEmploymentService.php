@@ -9,7 +9,7 @@ use App\Models\Karyawan;
 use App\Models\KaryawanEmploymentEvent;
 use App\Models\LeaveRequest;
 use App\Models\User;
-use App\Support\PayrollCompanyContext;
+use App\Support\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -18,13 +18,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Ramsey\Uuid\Uuid;
 use RuntimeException;
 use Throwable;
 
 class KaryawanEmploymentService
 {
     public function __construct(
-        private readonly PayrollCompanyContext $company,
+        private readonly TenantContext $tenant,
         private readonly PayrollService $payrollService,
     ) {}
 
@@ -72,6 +73,121 @@ class KaryawanEmploymentService
         ];
     }
 
+    public function assertStatusTransitionAllowed(
+        Karyawan $employee,
+        KaryawanStatus $newStatus,
+    ): void {
+        $previousStatus = $employee->status_karyawan;
+
+        if ($previousStatus === null) {
+            throw ValidationException::withMessages([
+                'status_karyawan' => 'Status karyawan saat ini tidak valid.',
+            ]);
+        }
+
+        if ($previousStatus === $newStatus) {
+            return;
+        }
+
+        if ($previousStatus === KaryawanStatus::Blacklist) {
+            throw ValidationException::withMessages([
+                'status_karyawan' => 'Blacklist hanya dapat dikoreksi melalui undo maksimal 6 jam.',
+            ]);
+        }
+
+        if (
+            $previousStatus === KaryawanStatus::Resigned
+            && ! in_array($newStatus, [KaryawanStatus::Resigned, KaryawanStatus::Blacklist], true)
+        ) {
+            throw ValidationException::withMessages([
+                'status_karyawan' => 'Karyawan Resigned harus diproses melalui fitur reinstate.',
+            ]);
+        }
+
+        if (in_array($newStatus, [KaryawanStatus::Resigned, KaryawanStatus::Blacklist], true)) {
+            if ($employee->tanggal_bergabung === null) {
+                throw ValidationException::withMessages([
+                    'tanggal_bergabung' => 'Tanggal bergabung wajib tersedia sebelum mengubah status.',
+                ]);
+            }
+
+            $this->assertNoLeaveApproverAssignments($employee);
+        }
+    }
+
+    public function terminateActiveEmployee(
+        Karyawan $employee,
+        KaryawanStatus $targetStatus,
+        CarbonImmutable $effectiveDate,
+        User $actor,
+        string $reason,
+    ): KaryawanEmploymentEvent {
+        if (! in_array($targetStatus, [KaryawanStatus::Resigned, KaryawanStatus::Blacklist], true)) {
+            throw new RuntimeException('Status penonaktifan karyawan tidak valid.');
+        }
+
+        return DB::transaction(function () use (
+            $employee,
+            $targetStatus,
+            $effectiveDate,
+            $actor,
+            $reason,
+        ): KaryawanEmploymentEvent {
+            $employee = Karyawan::query()
+                ->whereKey($employee->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (
+                ! in_array(
+                    $employee->status_karyawan?->value,
+                    KaryawanStatus::valuesForFilter('active'),
+                    true,
+                )
+            ) {
+                throw ValidationException::withMessages([
+                    'status_karyawan' => 'Hanya karyawan aktif yang dapat diproses dari dashboard.',
+                ]);
+            }
+
+            $this->assertStatusTransitionAllowed($employee, $targetStatus);
+            $previousStatus = $employee->status_karyawan;
+            $previousJoinDate = $employee->tanggal_bergabung?->toImmutable();
+
+            if ($previousStatus === null || $previousJoinDate === null) {
+                throw ValidationException::withMessages([
+                    'status_karyawan' => 'Data status atau tanggal bergabung karyawan belum lengkap.',
+                ]);
+            }
+
+            $previousResignedAt = $employee->tanggal_resigned?->toImmutable();
+            $previousBlacklistedAt = $employee->tanggal_blacklist?->toImmutable();
+            $previousEmail = $employee->email;
+            $snapshot = $this->snapshot($employee);
+            $dateField = $targetStatus === KaryawanStatus::Blacklist
+                ? 'tanggal_blacklist'
+                : 'tanggal_resigned';
+
+            $employee->update([
+                'status_karyawan' => $targetStatus->value,
+                $dateField => $effectiveDate->toDateString(),
+                'tanggal_update' => now()->toDateString(),
+            ]);
+
+            return $this->recordStatusChange(
+                employee: $employee->refresh(),
+                previousStatus: $previousStatus,
+                previousJoinDate: $previousJoinDate,
+                previousResignedAt: $previousResignedAt,
+                previousBlacklistedAt: $previousBlacklistedAt,
+                previousEmail: $previousEmail,
+                actor: $actor,
+                snapshot: $snapshot,
+                reason: $reason,
+            );
+        });
+    }
+
     public function recordStatusChange(
         Karyawan $employee,
         KaryawanStatus $previousStatus,
@@ -81,6 +197,7 @@ class KaryawanEmploymentService
         ?string $previousEmail,
         User $actor,
         array $snapshot,
+        string $reason = 'Perubahan status melalui form karyawan',
     ): KaryawanEmploymentEvent {
         $this->assertNoLeaveApproverAssignments($employee);
         $currentStatus = $employee->status_karyawan;
@@ -103,7 +220,7 @@ class KaryawanEmploymentService
                 ? $employee->tanggal_blacklist
                 : $employee->tanggal_resigned)->toDateString(),
             'snapshot' => $snapshot,
-            'reason' => 'Perubahan status melalui form karyawan',
+            'reason' => $reason,
             'changed_by' => $actor->id,
             'changed_at' => $changedAt,
             'undo_deadline_at' => null,
@@ -113,8 +230,8 @@ class KaryawanEmploymentService
         try {
             $response = $this->client()->post('/internal/employees/deactivate', [
                 'operation_id' => $event->operation_id,
-                'payroll_company_code' => $this->companyCode(),
-                'db_code' => $this->companyCode(),
+                'tenant_code' => $this->tenantCode(),
+                'db_code' => $this->tenantCode(),
                 'nip' => $employee->nip,
                 'old_email' => $previousEmail,
                 'email' => $employee->email,
@@ -159,7 +276,7 @@ class KaryawanEmploymentService
         try {
             return $this->client()->post('/internal/employees/update-email', [
                 'operation_id' => (string) Str::uuid(),
-                'db_code' => $this->companyCode(),
+                'db_code' => $this->tenantCode(),
                 'nip' => $employee->nip,
                 'old_email' => $oldEmail,
                 'new_email' => $newEmail,
@@ -187,7 +304,7 @@ class KaryawanEmploymentService
         ?int $previousSupervisorNip,
         ?int $previousManagerNip,
     ): void {
-        $dbCode = $this->companyCode();
+        $dbCode = $this->tenantCode();
 
         if ($employee->leave_supervisor_nip !== null) {
             $this->syncPresensiRole($dbCode, $employee->leave_supervisor_nip, 3);
@@ -231,7 +348,7 @@ class KaryawanEmploymentService
         $this->postToPresensi(
             '/internal/users/workflow-roles/bulk',
             [
-                'db_code' => $this->companyCode(),
+                'db_code' => $this->tenantCode(),
                 'roles' => $roles,
             ],
             'leave_bulk_assignment',
@@ -253,12 +370,12 @@ class KaryawanEmploymentService
             [
                 'operation_id' => $operationId,
                 'allow_existing_account' => $allowExistingAccount,
-                'db_code' => $this->companyCode(),
+                'db_code' => $this->tenantCode(),
                 'nip' => $employee->nip,
                 'name' => $employee->nama,
                 'email' => $employee->email,
                 'company_name' => $employee->company?->name
-                    ?? $this->company->company()?->name
+                    ?? $this->tenant->company()?->name
                     ?? $applicant->company?->name,
                 'role' => 1,
                 'language' => 'Id',
@@ -278,7 +395,7 @@ class KaryawanEmploymentService
             '/internal/applicant-provisioning/remove',
             [
                 'operation_id' => $event->operation_id,
-                'db_code' => $this->companyCode(),
+                'db_code' => $this->tenantCode(),
                 'nip' => $event->employee_nip,
                 'user_id' => $event->presensi_user_id,
             ],
@@ -321,12 +438,12 @@ class KaryawanEmploymentService
             try {
                 $response = $this->client()->post('/internal/reinstatements', [
                     'operation_id' => $event->operation_id,
-                    'db_code' => $this->companyCode(),
+                    'db_code' => $this->tenantCode(),
                     'nip' => $oldNip,
                     'old_email' => $oldEmail,
                     'new_email' => $data['new_email'],
                     'name' => $employee->nama,
-                    'company_name' => $employee->company?->name ?? $this->company->company()?->name ?? 'Payroll',
+                    'company_name' => $employee->company?->name ?? $this->tenant->company()?->name ?? 'Payroll',
                     'role' => 1,
                     'language' => 'Id',
                     'outsource' => $employee->outsource?->value === 'OS' ? 1 : 0,
@@ -352,6 +469,131 @@ class KaryawanEmploymentService
                 'email' => $data['new_email'],
                 'status_karyawan' => $data['target_status'],
                 'tanggal_bergabung' => $data['active_from'],
+                'tanggal_resigned' => null,
+                'tanggal_blacklist' => null,
+                'tanggal_update' => now()->toDateString(),
+            ]);
+            $event->update([
+                'integration_status' => 'completed',
+                'integration_response' => $response,
+            ]);
+
+            return $event;
+        });
+
+        $this->payrollService->refreshDraftPeriods();
+
+        return $event->refresh();
+    }
+
+    /**
+     * @param  array{
+     *     previous_status: string,
+     *     email: string,
+     *     role: int,
+     *     language: string,
+     *     outsource: int,
+     *     company_name: string|null,
+     *     reason: string
+     * }  $data
+     */
+    public function recreateBlacklisted(
+        Karyawan $employee,
+        KaryawanEmploymentEvent $blacklistEvent,
+        array $data,
+        User $actor,
+    ): KaryawanEmploymentEvent {
+        $targetStatus = KaryawanStatus::tryFrom($data['previous_status']);
+
+        if (
+            $targetStatus === null
+            || ! in_array($targetStatus, [
+                KaryawanStatus::Pkwt,
+                KaryawanStatus::Pkwtt,
+                KaryawanStatus::Dirumahkan,
+            ], true)
+        ) {
+            throw ValidationException::withMessages([
+                'recovery' => 'Status sebelum Blacklist tidak dapat dipulihkan sebagai akun aktif.',
+            ]);
+        }
+
+        $operationId = Uuid::uuid5(
+            Uuid::NAMESPACE_URL,
+            "blacklist-recovery:{$employee->uuid}:{$blacklistEvent->id}",
+        )->toString();
+        $event = DB::transaction(function () use (
+            $employee,
+            $data,
+            $actor,
+            $targetStatus,
+            $operationId,
+        ): KaryawanEmploymentEvent {
+            $employee = Karyawan::query()
+                ->whereKey($employee->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($employee->status_karyawan !== KaryawanStatus::Blacklist) {
+                throw ValidationException::withMessages([
+                    'recovery' => 'Karyawan tidak lagi berstatus Blacklist.',
+                ]);
+            }
+
+            $snapshot = $this->snapshot($employee);
+            $oldNip = (int) $employee->nip;
+            $event = KaryawanEmploymentEvent::query()->create([
+                'karyawan_id' => $employee->id,
+                'operation_id' => $operationId,
+                'event_type' => 'blacklist_recreation',
+                'from_status' => KaryawanStatus::Blacklist->value,
+                'to_status' => $targetStatus->value,
+                'previous_join_date' => $employee->tanggal_bergabung?->toDateString(),
+                'previous_resigned_at' => $employee->tanggal_resigned?->toDateString(),
+                'previous_blacklisted_at' => $employee->tanggal_blacklist?->toDateString(),
+                'effective_at' => now()->toDateString(),
+                'snapshot' => $snapshot,
+                'reason' => $data['reason'],
+                'changed_by' => $actor->id,
+                'changed_at' => now(),
+                'integration_status' => 'pending',
+            ]);
+
+            try {
+                $response = $this->client()->post('/internal/employees/recreate-blacklisted', [
+                    'operation_id' => $operationId,
+                    'db_code' => $this->tenantCode(),
+                    'nip' => $oldNip,
+                    'name' => $employee->nama,
+                    'email' => $data['email'],
+                    'company_name' => $data['company_name']
+                        ?? $employee->company?->name
+                        ?? $this->tenant->company()?->name,
+                    'role' => $data['role'],
+                    'language' => $data['language'],
+                    'outsource' => $data['outsource'],
+                ])->throw()->json();
+            } catch (RequestException $exception) {
+                throw ValidationException::withMessages([
+                    'recovery' => (string) (
+                        $exception->response->json('message')
+                        ?? 'Layanan PresensiDB menolak pembuatan ulang akun.'
+                    ),
+                ]);
+            } catch (ConnectionException) {
+                throw ValidationException::withMessages([
+                    'recovery' => 'Layanan PresensiDB tidak dapat dihubungi. Perubahan payroll dibatalkan.',
+                ]);
+            } catch (RuntimeException $exception) {
+                throw ValidationException::withMessages([
+                    'recovery' => $exception->getMessage(),
+                ]);
+            }
+
+            $employee->update([
+                'nip' => $response['resolved_nip'] ?? $oldNip,
+                'email' => $response['email'] ?? $data['email'],
+                'status_karyawan' => $targetStatus->value,
                 'tanggal_resigned' => null,
                 'tanggal_blacklist' => null,
                 'tanggal_update' => now()->toDateString(),
@@ -541,12 +783,12 @@ class KaryawanEmploymentService
         });
     }
 
-    public function companyCode(): string
+    public function tenantCode(): string
     {
-        $code = $this->company->code();
+        $code = $this->tenant->tenantCode();
 
         if ($code === null) {
-            throw new RuntimeException('PAYROLL_COMPANY_CODE belum dikonfigurasi.');
+            throw new RuntimeException('TENANT_CODE belum dikonfigurasi.');
         }
 
         return $code;

@@ -17,6 +17,7 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function (): void {
     Storage::fake('payroll_s3');
+    Storage::fake('tenant_s3');
     AnnualLeavePolicy::query()->create([
         'year' => 2026,
         'entitlement_days' => 12,
@@ -353,13 +354,14 @@ test('leave request stores optional attachment', function () {
     expect($leaveRequest->attachment_name)->toBe('surat-dokter.pdf')
         ->and($leaveRequest->attachment_path)->not->toBeNull();
     $attachmentPath = $leaveRequest->attachment_path;
-    Storage::disk('payroll_s3')->assertExists($attachmentPath);
+    Storage::disk('tenant_s3')->assertExists($attachmentPath);
+    Storage::disk('payroll_s3')->assertMissing($attachmentPath);
 
     $this->actingAs($admin)
         ->delete(route('admin.leave-requests.destroy', $leaveRequest))
         ->assertRedirect();
 
-    Storage::disk('payroll_s3')->assertMissing($attachmentPath);
+    Storage::disk('tenant_s3')->assertMissing($attachmentPath);
 });
 
 test('processed payroll blocks leave request changes', function () {

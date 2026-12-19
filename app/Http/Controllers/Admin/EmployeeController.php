@@ -6,6 +6,7 @@ use App\Enums\KaryawanStatus;
 use App\Enums\OutsourceType;
 use App\Enums\PayrollMethod;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\BulkEmployeeStatusRequest;
 use App\Http\Requests\EmployeeFileRequest;
 use App\Http\Requests\ReinstateEmployeeRequest;
 use App\Http\Requests\SaveKaryawanRequest;
@@ -28,7 +29,7 @@ use App\Support\Payroll\KaryawanExcelExporter;
 use App\Support\Payroll\KaryawanExcelKhususExporter;
 use App\Support\Payroll\PayrollService;
 use App\Support\Payroll\SalaryAdjustmentHistoryService;
-use App\Support\PayrollCompanyContext;
+use App\Support\TenantContext;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -82,7 +83,7 @@ class EmployeeController extends Controller
 
     public function __construct(
         private readonly AdminSalaryVisibility $salaryVisibility,
-        private readonly PayrollCompanyContext $companies,
+        private readonly TenantContext $tenant,
         private readonly EmployeeDocumentStorage $documents,
         private readonly DashboardMetricsService $metrics,
         private readonly SalaryAdjustmentHistoryService $salaryHistory,
@@ -109,6 +110,7 @@ class EmployeeController extends Controller
                     'nip' => $karyawan->nip,
                     'nama' => $karyawan->nama,
                     'email' => $karyawan->email,
+                    'hp' => $karyawan->hp,
                     'job_grade' => $karyawan->jobGrade ? [
                         'grade' => $karyawan->jobGrade->grade,
                         'name' => $karyawan->jobGrade->grade_name,
@@ -276,7 +278,7 @@ class EmployeeController extends Controller
         $karyawan = DB::transaction(function () use ($validated, $request): Karyawan {
             $karyawan = Karyawan::query()->create([
                 ...$validated,
-                'company_id' => $this->companies->company()?->id ?? (int) $validated['company_id'],
+                'company_id' => $this->tenant->company()?->id ?? (int) $validated['company_id'],
                 'nip' => karyawan_next_nip(),
                 'tanggal_update' => now()->toDateString(),
             ]);
@@ -418,7 +420,7 @@ class EmployeeController extends Controller
             'thr_period',
         ]);
         $attributes = $this->normalizedAttributes($request->validated());
-        $attributes['company_id'] = $this->companies->company()?->id
+        $attributes['company_id'] = $this->tenant->company()?->id
             ?? (int) $attributes['company_id'];
         $newStatus = KaryawanStatus::from($attributes['status_karyawan']);
         $nextEmail = filled($attributes['email'] ?? null)
@@ -427,23 +429,7 @@ class EmployeeController extends Controller
         $emailChanged = mb_strtolower(trim((string) $previousEmail)) !== ($nextEmail ?? '');
         $emailSync = null;
 
-        if (
-            $previousStatus === KaryawanStatus::Blacklist
-            && $newStatus !== KaryawanStatus::Blacklist
-        ) {
-            throw ValidationException::withMessages([
-                'status_karyawan' => 'Blacklist hanya dapat dikoreksi melalui undo maksimal 6 jam.',
-            ]);
-        }
-
-        if (
-            $previousStatus === KaryawanStatus::Resigned
-            && ! in_array($newStatus, [KaryawanStatus::Resigned, KaryawanStatus::Blacklist], true)
-        ) {
-            throw ValidationException::withMessages([
-                'status_karyawan' => 'Karyawan Resigned harus diproses melalui fitur reinstate.',
-            ]);
-        }
+        $this->employment->assertStatusTransitionAllowed($karyawan, $newStatus);
 
         if (
             $emailChanged
@@ -549,6 +535,143 @@ class EmployeeController extends Controller
             ->with('toast', $toast);
     }
 
+    public function resign(Request $request, Karyawan $karyawan): RedirectResponse
+    {
+        return $this->terminateFromDashboard(
+            $request,
+            $karyawan,
+            KaryawanStatus::Resigned,
+        );
+    }
+
+    public function blacklist(Request $request, Karyawan $karyawan): RedirectResponse
+    {
+        return $this->terminateFromDashboard(
+            $request,
+            $karyawan,
+            KaryawanStatus::Blacklist,
+        );
+    }
+
+    private function terminateFromDashboard(
+        Request $request,
+        Karyawan $karyawan,
+        KaryawanStatus $targetStatus,
+    ): RedirectResponse {
+        Gate::authorize('update', $karyawan);
+
+        $effectiveDate = CarbonImmutable::today();
+        $this->employment->terminateActiveEmployee(
+            employee: $karyawan,
+            targetStatus: $targetStatus,
+            effectiveDate: $effectiveDate,
+            actor: $request->user(),
+            reason: 'Perubahan status melalui dashboard',
+        );
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'title' => $targetStatus === KaryawanStatus::Blacklist
+                ? 'Karyawan di-blacklist'
+                : 'Karyawan di-resign',
+            'message' => "{$karyawan->nama} ditandai {$targetStatus->value} per {$effectiveDate->format('d/m/Y')}.",
+        ]);
+    }
+
+    public function bulkEmploymentStatus(BulkEmployeeStatusRequest $request): RedirectResponse
+    {
+        $validated = $request->validated();
+        $employeeIds = $validated['employee_ids'];
+        $employees = Karyawan::query()
+            ->whereIn('uuid', $employeeIds)
+            ->get()
+            ->keyBy('uuid');
+
+        if ($employees->count() !== count($employeeIds)) {
+            throw ValidationException::withMessages([
+                'employee_ids' => 'Sebagian karyawan yang dipilih tidak ditemukan.',
+            ]);
+        }
+
+        foreach ($employees as $employee) {
+            Gate::authorize('update', $employee);
+        }
+
+        $targetStatus = KaryawanStatus::from($validated['status']);
+        $effectiveDate = CarbonImmutable::today();
+        $succeeded = 0;
+        $failed = [];
+        $eligibleEmployees = [];
+
+        foreach ($employeeIds as $employeeId) {
+            $employee = $employees->get($employeeId);
+
+            if (! in_array($employee->status_karyawan?->value, KaryawanStatus::valuesForFilter('active'), true)) {
+                $failed[] = [
+                    'uuid' => $employee->uuid,
+                    'name' => $employee->nama,
+                    'reason' => 'Hanya karyawan aktif yang dapat diproses dari dashboard.',
+                ];
+
+                continue;
+            }
+
+            try {
+                $this->employment->assertStatusTransitionAllowed($employee, $targetStatus);
+                $eligibleEmployees[] = $employee;
+            } catch (ValidationException $exception) {
+                $failed[] = [
+                    'uuid' => $employee->uuid,
+                    'name' => $employee->nama,
+                    'reason' => $this->firstValidationMessage($exception),
+                ];
+            }
+        }
+
+        foreach ($eligibleEmployees as $employee) {
+            try {
+                $this->employment->terminateActiveEmployee(
+                    employee: $employee,
+                    targetStatus: $targetStatus,
+                    effectiveDate: $effectiveDate,
+                    actor: $request->user(),
+                    reason: 'Perubahan status melalui dashboard (bulk)',
+                );
+                $succeeded++;
+            } catch (ValidationException $exception) {
+                $failed[] = [
+                    'uuid' => $employee->uuid,
+                    'name' => $employee->nama,
+                    'reason' => $this->firstValidationMessage($exception),
+                ];
+            } catch (Throwable $exception) {
+                report($exception);
+                $failed[] = [
+                    'uuid' => $employee->uuid,
+                    'name' => $employee->nama,
+                    'reason' => 'Status karyawan gagal diperbarui. Silakan coba kembali.',
+                ];
+            }
+        }
+
+        return back()->with('employment_bulk_feedback', [
+            'type' => $failed === [] ? 'success' : ($succeeded > 0 ? 'warn' : 'error'),
+            'title' => $targetStatus === KaryawanStatus::Blacklist
+                ? 'Proses Blacklist selesai'
+                : 'Proses Resign selesai',
+            'message' => "{$succeeded} karyawan berhasil diproses, ".count($failed).' karyawan gagal.',
+            'succeeded' => $succeeded,
+            'failed' => count($failed),
+            'failed_items' => $failed,
+        ]);
+    }
+
+    private function firstValidationMessage(ValidationException $exception): string
+    {
+        return (string) (collect($exception->errors())->flatten()->first()
+            ?? 'Status karyawan gagal diperbarui.');
+    }
+
     public function reinstate(
         ReinstateEmployeeRequest $request,
         Karyawan $karyawan,
@@ -583,8 +706,8 @@ class EmployeeController extends Controller
             ]);
         }
 
-        $companyCode = $this->companies->code();
-        abort_if($companyCode === null, 503, 'PAYROLL_COMPANY_CODE belum dikonfigurasi.');
+        $companyCode = $this->tenant->tenantCode();
+        abort_if($companyCode === null, 503, 'TENANT_CODE belum dikonfigurasi.');
 
         $file = $this->documents->store(
             $request->file('file'),
@@ -596,6 +719,23 @@ class EmployeeController extends Controller
             'type' => 'success',
             'title' => 'Dokumen diunggah',
             'message' => "{$file['original_name']} berhasil disimpan.",
+        ]);
+    }
+
+    public function destroyFile(Request $request, Karyawan $karyawan): RedirectResponse
+    {
+        Gate::authorize('deleteFiles', $karyawan);
+
+        $validated = $request->validate([
+            'path' => ['required', 'string', 'max:2048'],
+        ]);
+
+        abort_unless($this->documents->deleteFor($karyawan, $validated['path']), 404);
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'title' => 'Dokumen dihapus',
+            'message' => basename($validated['path']).' berhasil dihapus.',
         ]);
     }
 
@@ -912,7 +1052,7 @@ class EmployeeController extends Controller
      */
     private function companyOptions(): array
     {
-        $company = $this->companies->company();
+        $company = $this->tenant->company();
 
         if ($company !== null) {
             return [['value' => $company->id, 'label' => $company->name]];
@@ -936,7 +1076,7 @@ class EmployeeController extends Controller
 
             return [
                 'files' => [],
-                'error' => 'Dokumen bucket lama belum dapat dibaca: '.$exception->getMessage(),
+                'error' => 'Dokumen karyawan belum dapat dibaca: '.$exception->getMessage(),
             ];
         }
     }

@@ -10,7 +10,7 @@ use App\Models\Karyawan;
 use App\Support\Payroll\ApplicantAcceptanceService;
 use App\Support\Payroll\ApplicantFileStorage;
 use App\Support\Payroll\ApplicantLifecycleService;
-use App\Support\PayrollCompanyContext;
+use App\Support\TenantContext;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,7 +32,7 @@ class ApplicantController extends Controller
     ];
 
     public function __construct(
-        private readonly PayrollCompanyContext $companies,
+        private readonly TenantContext $tenant,
         private readonly ApplicantFileStorage $files,
         private readonly ApplicantAcceptanceService $acceptance,
     ) {}
@@ -254,16 +254,16 @@ class ApplicantController extends Controller
 
     private function companyQuery(): Builder
     {
-        $code = $this->companies->code();
+        $code = $this->tenant->tenantCode();
 
-        abort_if($code === null, 503, 'PAYROLL_COMPANY_CODE belum dikonfigurasi.');
+        abort_if($code === null, 503, 'TENANT_CODE belum dikonfigurasi.');
 
         return ApplicantData::query()->forCompanyCode($code);
     }
 
     private function ensureApplicantIsInCompany(ApplicantData $applicant): void
     {
-        $code = $this->companies->code();
+        $code = $this->tenant->tenantCode();
 
         abort_if(
             $code === null || ! $this->companyQuery()->whereKey($applicant->id)->exists(),

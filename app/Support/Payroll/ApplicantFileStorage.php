@@ -34,7 +34,7 @@ class ApplicantFileStorage
     public function copyApplicantFiles(ApplicantData $applicant, Karyawan $employee, string $companyCode): Collection
     {
         $source = $this->sourceDisk();
-        $destination = $this->payrollDisk();
+        $destination = $this->tenantDisk();
         $copied = collect();
 
         foreach ($applicant->files()->orderBy('id')->get() as $applicantFile) {
@@ -96,7 +96,8 @@ class ApplicantFileStorage
             return;
         }
 
-        $this->payrollDisk()->delete($paths);
+        $this->tenantDisk()->delete($paths);
+        Storage::disk('payroll_s3')->delete($paths);
     }
 
     private function sourceDisk(): Filesystem
@@ -126,8 +127,8 @@ class ApplicantFileStorage
         return $reference;
     }
 
-    private function payrollDisk(): Filesystem
+    private function tenantDisk(): Filesystem
     {
-        return Storage::disk('payroll_s3');
+        return Storage::disk('tenant_s3');
     }
 }

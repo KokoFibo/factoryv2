@@ -7,13 +7,14 @@ use App\Models\KaryawanEmploymentEvent;
 use App\Models\LeaveRequest;
 use App\Models\User;
 use App\Support\Payroll\KaryawanEmploymentService;
+use App\Support\Payroll\MutationLock;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
 
 beforeEach(function () {
     config([
-        'payroll.company_code' => 'factory',
+        'payroll.tenant_code' => 'factory',
         'services.presensi_internal.base_url' => 'https://presensi.test/api/v1',
         'services.presensi_internal.token' => 'test-service-token',
     ]);
@@ -186,6 +187,308 @@ test('terminal employment status uses permanent deactivation without an undo dea
         && $request['operation_id'] === $event->operation_id);
 
     expect($event->undo_deadline_at)->toBeNull();
+});
+
+test('dashboard terminates active employees with the confirmation date and presensi contract', function (
+    string $targetStatus,
+    string $routeName,
+    string $dateField,
+    string $apiStatus,
+) {
+    $this->travelTo('2026-12-18 10:30:00');
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = Karyawan::factory()->create([
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'tanggal_bergabung' => '2025-01-01',
+        'tanggal_resigned' => null,
+        'tanggal_blacklist' => null,
+        'email' => 'active.employee@example.com',
+    ]);
+    $otherDateField = $dateField === 'tanggal_resigned'
+        ? 'tanggal_blacklist'
+        : 'tanggal_resigned';
+    Http::preventStrayRequests();
+    Http::fake([
+        '*/internal/employees/deactivate' => Http::response([
+            'message' => 'deactivated',
+            'user_found' => true,
+        ]),
+    ]);
+
+    $this->actingAs($admin)
+        ->from(route('admin.dashboard'))
+        ->post(route($routeName, $employee), [
+            'tanggal_resigned' => '2000-01-01',
+            'tanggal_blacklist' => '2000-01-01',
+        ])
+        ->assertRedirect(route('admin.dashboard'))
+        ->assertSessionHasNoErrors();
+
+    $employee->refresh();
+    $event = KaryawanEmploymentEvent::query()->latest('id')->firstOrFail();
+
+    expect($employee->status_karyawan->value)->toBe($targetStatus)
+        ->and($employee->{$dateField}->toDateString())->toBe('2026-12-18')
+        ->and($employee->{$otherDateField})->toBeNull()
+        ->and($employee->tanggal_update->toDateString())->toBe('2026-12-18')
+        ->and($event->event_type)->toBe('status_changed')
+        ->and($event->from_status)->toBe('PKWT')
+        ->and($event->to_status)->toBe($targetStatus)
+        ->and($event->effective_at->toDateString())->toBe('2026-12-18')
+        ->and($event->reason)->toBe('Perubahan status melalui dashboard')
+        ->and($event->integration_status)->toBe('completed');
+
+    Http::assertSent(fn ($request): bool => $request->url() === 'https://presensi.test/api/v1/internal/employees/deactivate'
+        && $request['nip'] === $employee->nip
+        && $request['status'] === $apiStatus
+        && $request['date'] === '2026-12-18');
+})->with([
+    'resigned' => ['Resigned', 'admin.employees.resign', 'tanggal_resigned', 'resigned'],
+    'blacklist' => ['Blacklist', 'admin.employees.blacklist', 'tanggal_blacklist', 'blacklist'],
+]);
+
+test('dashboard quick termination rolls back when presensi rejects deactivation', function () {
+    $this->travelTo('2026-12-18 10:30:00');
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = Karyawan::factory()->create([
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'tanggal_bergabung' => '2025-01-01',
+        'tanggal_resigned' => null,
+        'tanggal_blacklist' => null,
+    ]);
+    Http::preventStrayRequests();
+    Http::fake([
+        '*/internal/employees/deactivate' => Http::response([
+            'message' => 'Layanan menolak penonaktifan.',
+        ], 422),
+    ]);
+
+    $this->actingAs($admin)
+        ->from(route('admin.dashboard'))
+        ->post(route('admin.employees.blacklist', $employee))
+        ->assertRedirect(route('admin.dashboard'))
+        ->assertSessionHasErrors([
+            'status_karyawan' => 'Layanan menolak penonaktifan.',
+        ]);
+
+    expect($employee->refresh())
+        ->status_karyawan->toBe(KaryawanStatus::Pkwt)
+        ->tanggal_blacklist->toBeNull()
+        ->and(KaryawanEmploymentEvent::query()->count())->toBe(0);
+});
+
+test('dashboard quick termination rejects employees that are no longer active', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = Karyawan::factory()->create([
+        'status_karyawan' => KaryawanStatus::Resigned->value,
+        'tanggal_bergabung' => '2025-01-01',
+        'tanggal_resigned' => '2026-12-01',
+        'tanggal_blacklist' => null,
+    ]);
+    Http::preventStrayRequests();
+
+    $this->actingAs($admin)
+        ->from(route('admin.dashboard'))
+        ->post(route('admin.employees.blacklist', $employee))
+        ->assertRedirect(route('admin.dashboard'))
+        ->assertSessionHasErrors([
+            'status_karyawan' => 'Hanya karyawan aktif yang dapat diproses dari dashboard.',
+        ]);
+
+    expect($employee->refresh())
+        ->status_karyawan->toBe(KaryawanStatus::Resigned)
+        ->tanggal_blacklist->toBeNull()
+        ->and(KaryawanEmploymentEvent::query()->count())->toBe(0);
+});
+
+test('dashboard quick termination applies leave approver rules', function () {
+    $company = Company::factory()->create(['code' => 'factory']);
+    $admin = User::factory()->create(['role' => 5]);
+    $manager = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 871001,
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'tanggal_bergabung' => '2025-01-01',
+    ]);
+    Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 871002,
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'leave_manager_nip' => $manager->nip,
+    ]);
+    Http::preventStrayRequests();
+
+    $this->actingAs($admin)
+        ->from(route('admin.dashboard'))
+        ->post(route('admin.employees.resign', $manager))
+        ->assertRedirect(route('admin.dashboard'))
+        ->assertSessionHasErrors([
+            'status_karyawan' => 'Karyawan masih menjadi Manager atau Supervisor pada data karyawan atau pengajuan cuti pending. Pindahkan assignment melalui Developer Settings → Pengaturan Cuti terlebih dahulu.',
+        ]);
+
+    expect($manager->refresh())
+        ->status_karyawan->toBe(KaryawanStatus::Pkwt)
+        ->tanggal_resigned->toBeNull()
+        ->and(KaryawanEmploymentEvent::query()->count())->toBe(0);
+});
+
+test('dashboard quick termination follows role authorization and mutation lock rules', function () {
+    $employee = Karyawan::factory()->create([
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'tanggal_bergabung' => '2025-01-01',
+    ]);
+    $restrictedUser = User::factory()->create(['role' => 4]);
+    $admin = User::factory()->create(['role' => 5]);
+    $superAdmin = User::factory()->create(['role' => 7]);
+    Http::preventStrayRequests();
+    Http::fake([
+        '*/internal/employees/deactivate' => Http::response([
+            'message' => 'deactivated',
+            'user_found' => true,
+        ]),
+    ]);
+
+    $this->actingAs($restrictedUser)
+        ->post(route('admin.employees.resign', $employee))
+        ->assertForbidden();
+
+    expect($employee->refresh()->status_karyawan)->toBe(KaryawanStatus::Pkwt);
+
+    app(MutationLock::class)->update(true);
+
+    $this->actingAs($admin)
+        ->from(route('admin.dashboard'))
+        ->post(route('admin.employees.resign', $employee))
+        ->assertRedirect(route('admin.dashboard'))
+        ->assertSessionHasErrors('mutation_lock');
+
+    expect($employee->refresh()->status_karyawan)->toBe(KaryawanStatus::Pkwt);
+
+    $this->actingAs($superAdmin)
+        ->from(route('admin.dashboard'))
+        ->post(route('admin.employees.resign', $employee))
+        ->assertRedirect(route('admin.dashboard'))
+        ->assertSessionHasNoErrors();
+
+    expect($employee->refresh()->status_karyawan)->toBe(KaryawanStatus::Resigned);
+});
+
+test('dashboard bulk termination processes eligible employees and reports partial failures', function () {
+    $this->travelTo('2026-12-18 11:00:00');
+    $company = Company::factory()->create(['code' => 'factory']);
+    $admin = User::factory()->create(['role' => 5]);
+    $eligibleEmployee = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 872001,
+        'nama' => 'Eligible Bulk Employee',
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'tanggal_bergabung' => '2025-01-01',
+        'tanggal_resigned' => null,
+        'tanggal_blacklist' => null,
+    ]);
+    $blockedManager = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 872002,
+        'nama' => 'Blocked Bulk Manager',
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'tanggal_bergabung' => '2025-01-01',
+    ]);
+    Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 872003,
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'leave_manager_nip' => $blockedManager->nip,
+    ]);
+    $presensiFailedEmployee = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'nip' => 872004,
+        'nama' => 'Presensi Failed Bulk Employee',
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'tanggal_bergabung' => '2025-01-01',
+        'tanggal_resigned' => null,
+        'tanggal_blacklist' => null,
+    ]);
+    Http::preventStrayRequests();
+    Http::fake(function ($request) {
+        if (($request['nip'] ?? null) === 872004) {
+            return Http::response([
+                'message' => 'Akun Presensi gagal dinonaktifkan.',
+            ], 422);
+        }
+
+        return Http::response([
+            'message' => 'deactivated',
+            'user_found' => true,
+        ]);
+    });
+
+    $this->actingAs($admin)
+        ->from(route('admin.dashboard'))
+        ->post(route('admin.employees.employment-status.bulk'), [
+            'employee_ids' => [
+                $eligibleEmployee->uuid,
+                $blockedManager->uuid,
+                $presensiFailedEmployee->uuid,
+            ],
+            'status' => KaryawanStatus::Resigned->value,
+            'tanggal_resigned' => '2000-01-01',
+        ])
+        ->assertRedirect(route('admin.dashboard'))
+        ->assertSessionHasNoErrors()
+        ->assertSessionHas('employment_bulk_feedback', function (array $feedback): bool {
+            $failedItems = collect($feedback['failed_items']);
+
+            return $feedback['type'] === 'warn'
+                && $feedback['succeeded'] === 1
+                && $feedback['failed'] === 2
+                && $failedItems->contains(fn (array $item): bool => $item['name'] === 'Blocked Bulk Manager'
+                    && str_contains($item['reason'], 'Manager atau Supervisor'))
+                && $failedItems->contains(fn (array $item): bool => $item['name'] === 'Presensi Failed Bulk Employee'
+                    && $item['reason'] === 'Akun Presensi gagal dinonaktifkan.');
+        });
+
+    $event = KaryawanEmploymentEvent::query()->sole();
+
+    expect($eligibleEmployee->refresh())
+        ->status_karyawan->toBe(KaryawanStatus::Resigned)
+        ->tanggal_resigned->toDateString()->toBe('2026-12-18')
+        ->and($blockedManager->refresh()->status_karyawan)->toBe(KaryawanStatus::Pkwt)
+        ->and($presensiFailedEmployee->refresh()->status_karyawan)->toBe(KaryawanStatus::Pkwt)
+        ->and($event->karyawan_id)->toBe($eligibleEmployee->id)
+        ->and($event->effective_at->toDateString())->toBe('2026-12-18')
+        ->and($event->reason)->toBe('Perubahan status melalui dashboard (bulk)');
+});
+
+test('dashboard bulk termination validates the selection and status', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    Http::preventStrayRequests();
+
+    $this->actingAs($admin)
+        ->from(route('admin.dashboard'))
+        ->post(route('admin.employees.employment-status.bulk'), [
+            'employee_ids' => [],
+            'status' => KaryawanStatus::Resigned->value,
+        ])
+        ->assertRedirect(route('admin.dashboard'))
+        ->assertSessionHasErrors('employee_ids');
+
+    $this->actingAs($admin)
+        ->from(route('admin.dashboard'))
+        ->post(route('admin.employees.employment-status.bulk'), [
+            'employee_ids' => ['00000000-0000-4000-8000-000000000099'],
+            'status' => KaryawanStatus::Resigned->value,
+        ])
+        ->assertRedirect(route('admin.dashboard'))
+        ->assertSessionHasErrors('employee_ids');
+
+    $this->actingAs($admin)
+        ->from(route('admin.dashboard'))
+        ->post(route('admin.employees.employment-status.bulk'), [
+            'employee_ids' => ['00000000-0000-4000-8000-000000000099'],
+            'status' => 'Aktif',
+        ])
+        ->assertRedirect(route('admin.dashboard'))
+        ->assertSessionHasErrors('status');
 });
 
 test('terminal status is blocked while employee is a pending leave approver', function () {

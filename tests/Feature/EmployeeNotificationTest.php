@@ -33,7 +33,7 @@ function employeeNotificationToken(string $source, string $dbCode, int $nip): st
 
 beforeEach(function (): void {
     config([
-        'payroll.company_code' => 'factoryv2',
+        'payroll.tenant_code' => 'factoryv2',
         'services.attendance_api.secret' => 'notification-secret',
         'services.attendance_api.source_uuid' => '22222222-2222-4222-8222-222222222222',
     ]);

@@ -9,6 +9,7 @@ use App\Models\Etnis;
 use App\Models\Jabatan;
 use App\Models\JobGrade;
 use App\Models\Karyawan;
+use App\Models\KaryawanEmploymentEvent;
 use App\Models\SalaryAdjustmentHistory;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -24,13 +25,13 @@ beforeEach(function () {
     ]);
     Http::preventStrayRequests();
     Http::fake(function ($request) {
-        if ($request['new_email'] === 'used.employee@example.com') {
+        if (($request['new_email'] ?? null) === 'used.employee@example.com') {
             return Http::response([
                 'message' => 'Email sudah digunakan oleh akun presensi lain.',
             ], 422);
         }
 
-        if ($request['new_email'] === 'no-account.employee@example.com') {
+        if (($request['new_email'] ?? null) === 'no-account.employee@example.com') {
             return Http::response([
                 'message' => 'Karyawan tidak memiliki akun presensi.',
                 'user_found' => false,
@@ -558,6 +559,39 @@ test('employee edit records salary overtime and THR history', function () {
         ->new_thr_amount->toBe(2_000_000)
         ->old_thr_period->toBe('2026-12')
         ->new_thr_period->toBe('2027-01');
+});
+
+test('employee edit form keeps the selected date when terminating an employee', function () {
+    $admin = User::factory()->create(['role' => 6]);
+    $employee = Karyawan::factory()->create([
+        'status_karyawan' => KaryawanStatus::Pkwt->value,
+        'tanggal_bergabung' => '2024-01-10',
+        'tanggal_resigned' => null,
+        'tanggal_blacklist' => null,
+        'email' => 'form.resigned@example.com',
+    ]);
+    $payload = validEmployeePayload([
+        'email' => $employee->email,
+        'status_karyawan' => KaryawanStatus::Resigned->value,
+        'tanggal_bergabung' => '2024-01-10',
+        'tanggal_resigned' => '2026-12-05',
+        'tanggal_blacklist' => null,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.employees.update', $employee), $payload)
+        ->assertRedirect(route('admin.employees.index'))
+        ->assertSessionHasNoErrors();
+
+    $employee->refresh();
+    $event = KaryawanEmploymentEvent::query()->latest('id')->firstOrFail();
+
+    expect($employee->status_karyawan)->toBe(KaryawanStatus::Resigned)
+        ->and($employee->tanggal_resigned->toDateString())->toBe('2026-12-05')
+        ->and($event->event_type)->toBe('status_changed')
+        ->and($event->effective_at->toDateString())->toBe('2026-12-05')
+        ->and($event->reason)->toBe('Perubahan status melalui form karyawan')
+        ->and($event->integration_status)->toBe('completed');
 });
 
 test('employee email cannot collide with an application user', function () {

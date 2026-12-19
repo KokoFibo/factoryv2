@@ -240,6 +240,38 @@ function deleteEmployee(employee) {
     });
 }
 
+function normalizedWhatsAppNumber(value) {
+    const digits = String(value || "").replace(/\D/g, "");
+
+    if (!digits) {
+        return "";
+    }
+
+    if (digits.startsWith("62")) {
+        return digits;
+    }
+
+    if (digits.startsWith("0")) {
+        return `62${digits.slice(1)}`;
+    }
+
+    if (digits.startsWith("8")) {
+        return `62${digits}`;
+    }
+
+    return digits;
+}
+
+function openWhatsApp(value) {
+    const number = normalizedWhatsAppNumber(value);
+
+    if (!number) {
+        return;
+    }
+
+    window.open(`https://wa.me/${number}`, "_blank", "noopener,noreferrer");
+}
+
 function exportEmployees() {
     const query = new URLSearchParams(queryState()).toString();
     window.location.assign(`${route("admin.employees.export")}?${query}`);
@@ -704,12 +736,22 @@ function extraColumnLabel(data, column) {
                                 <FrontendTableCell page="employees" :column="column" :data="data" />
                             </template>
                         </Column>
-                        <Column header="Aksi" frozen align-frozen="right" style="min-width: 110px">
+                        <Column header="Aksi" frozen align-frozen="right" style="min-width: 170px">
                             <template #body="{ data }">
                                 <div class="flex items-center justify-end gap-1">
                                     <Link :href="route('admin.employees.show', { karyawan: data.uuid })">
                                         <Button icon="pi pi-eye" text rounded severity="secondary" aria-label="Lihat detail karyawan" />
                                     </Link>
+                                    <Button
+                                        v-if="normalizedWhatsAppNumber(data.hp)"
+                                        icon="pi pi-whatsapp"
+                                        text
+                                        rounded
+                                        severity="success"
+                                        :aria-label="`Hubungi ${data.nama} melalui WhatsApp`"
+                                        :title="`Hubungi ${data.nama} melalui WhatsApp`"
+                                        @click="openWhatsApp(data.hp)"
+                                    />
                                     <Link v-if="canMutate" :href="route('admin.employees.edit', { karyawan: data.uuid })">
                                         <Button icon="pi pi-pencil" text rounded severity="secondary" aria-label="Edit karyawan" />
                                     </Link>

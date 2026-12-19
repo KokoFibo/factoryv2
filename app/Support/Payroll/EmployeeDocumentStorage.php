@@ -12,6 +12,8 @@ use Throwable;
 
 class EmployeeDocumentStorage
 {
+    private const CacheLayoutVersion = 'employees-v1';
+
     /**
      * @var array<string, string>
      */
@@ -39,25 +41,40 @@ class EmployeeDocumentStorage
      */
     public function listFor(Karyawan $employee): array
     {
-        $reference = $this->employeeReference($employee);
+        $reference = $this->requireReference($employee);
 
         return Cache::remember(
             $this->cacheKey($reference),
             now()->addMinutes(5),
             function () use ($reference): array {
-                $disk = $this->disk();
                 $paths = [];
 
-                foreach ($this->directories($reference) as $directory) {
-                    foreach ($disk->allFiles($directory) as $path) {
-                        $paths[$path] = true;
+                foreach ($this->readDisks() as $source => $disk) {
+                    $directories = $source === 'tenant_bucket'
+                        ? $this->tenantDirectories($reference)
+                        : $this->sourceDirectories($reference);
+
+                    foreach ($directories as $directory) {
+                        foreach ($disk->allFiles($directory) as $path) {
+                            $relativePath = $this->relativePathInDirectory($directory, $path);
+
+                            if ($relativePath === null || isset($paths[$relativePath])) {
+                                continue;
+                            }
+
+                            $paths[$relativePath] = [$disk, $source, $path];
+                        }
                     }
                 }
 
-                $documents = array_map(
-                    fn (string $path): array => $this->documentMetadata($disk, $path),
-                    array_keys($paths),
-                );
+                $documents = collect($paths)
+                    ->map(fn (array $entry): array => $this->documentMetadata(
+                        $entry[0],
+                        $entry[2],
+                        $entry[1],
+                    ))
+                    ->values()
+                    ->all();
                 usort(
                     $documents,
                     fn (array $left, array $right): int => [$left['type'], $left['original_name']]
@@ -78,7 +95,58 @@ class EmployeeDocumentStorage
 
     public function forgetFor(Karyawan $employee): void
     {
-        Cache::forget($this->cacheKey($this->employeeReference($employee)));
+        $reference = $this->referenceFor($employee);
+
+        if ($reference === null) {
+            return;
+        }
+
+        Cache::forget($this->cacheKey($reference));
+    }
+
+    public function deleteFor(Karyawan $employee, string $path): bool
+    {
+        $reference = $this->referenceFor($employee);
+
+        if ($reference === null) {
+            return false;
+        }
+
+        $relativePath = $this->relativePathForEmployee($reference, $path);
+
+        if ($relativePath === null) {
+            return false;
+        }
+
+        $found = false;
+
+        foreach ($this->mutationDisks() as $source => $disk) {
+            $directories = $source === 'tenant_bucket'
+                ? $this->tenantDirectories($reference)
+                : $this->sourceDirectories($reference);
+
+            foreach ($directories as $directory) {
+                $candidate = "{$directory}/{$relativePath}";
+
+                if (! $disk->exists($candidate)) {
+                    continue;
+                }
+
+                $found = true;
+
+                if (! $disk->delete($candidate)) {
+                    return false;
+                }
+            }
+        }
+
+        if (! $found) {
+            return false;
+        }
+
+        $this->forgetFor($employee);
+
+        return true;
     }
 
     /**
@@ -99,7 +167,7 @@ class EmployeeDocumentStorage
         string $type,
         Karyawan $employee,
     ): array {
-        $reference = $this->employeeReference($employee);
+        $reference = $this->requireReference($employee);
         $extension = mb_strtolower($upload->extension() ?: 'bin');
         $sequence = $this->nextSequence($employee, $type);
         $filename = sprintf('%s-%02d.%s', $type, $sequence, $extension);
@@ -112,12 +180,12 @@ class EmployeeDocumentStorage
         );
 
         if (! is_string($path) || $path === '') {
-            throw new RuntimeException('Dokumen karyawan gagal disimpan ke bucket lama.');
+            throw new RuntimeException('Dokumen karyawan gagal disimpan ke bucket tenant.');
         }
 
         Cache::forget($this->cacheKey($reference));
 
-        return $this->documentMetadata($this->disk(), $path);
+        return $this->documentMetadata($this->disk(), $path, 'tenant_bucket');
     }
 
     private function nextSequence(Karyawan $employee, string $type): int
@@ -140,21 +208,143 @@ class EmployeeDocumentStorage
      */
     private function directories(string $reference): array
     {
-        $prefix = trim((string) config('payroll.files.legacy_prefix', 'Applicants'), '/');
-        $companyCode = trim((string) config('payroll.company_code', 'factory'), '/');
-
-        return array_values(array_unique([
-            "{$prefix}/{$reference}",
-            "{$prefix}/{$companyCode}/{$reference}",
-            "employees/{$companyCode}/{$reference}",
-        ]));
+        return $this->allDirectories($reference);
     }
 
     private function uploadDirectory(string $reference): string
     {
-        $prefix = trim((string) config('payroll.files.legacy_prefix', 'Applicants'), '/');
+        return $this->canonicalDirectory($reference);
+    }
 
-        return "{$prefix}/{$reference}";
+    /**
+     * @return list<string>
+     */
+    public function canonicalDirectoryFor(Karyawan $employee): string
+    {
+        return $this->canonicalDirectory($this->requireReference($employee));
+    }
+
+    /**
+     * @return array<string, list<string>> Relative document path with all matching source paths.
+     */
+    public function sourceDocumentPathsFor(Karyawan $employee): array
+    {
+        $reference = $this->requireReference($employee);
+        $paths = [];
+
+        foreach ($this->sourceDirectories($reference) as $directory) {
+            foreach (Storage::disk('payroll_s3')->allFiles($directory) as $path) {
+                $relativePath = $this->relativePathInDirectory($directory, $path);
+
+                if ($relativePath !== null) {
+                    $paths[$relativePath][] = $path;
+                }
+            }
+        }
+
+        return $paths;
+    }
+
+    public function referenceFor(Karyawan $employee): ?string
+    {
+        $reference = preg_replace(
+            '/[^A-Za-z0-9_-]/',
+            '_',
+            trim((string) $employee->id_file_karyawan),
+        );
+
+        return $reference === null || $reference === '' ? null : $reference;
+    }
+
+    private function relativePathForEmployee(string $reference, string $path): ?string
+    {
+        foreach ($this->directories($reference) as $directory) {
+            $relativePath = $this->relativePathInDirectory($directory, $path);
+
+            if ($relativePath !== null) {
+                return $relativePath;
+            }
+        }
+
+        return null;
+    }
+
+    private function relativePathInDirectory(string $directory, string $path): ?string
+    {
+        $prefix = "{$directory}/";
+
+        if (! str_starts_with($path, $prefix)) {
+            return null;
+        }
+
+        $relativePath = substr($path, strlen($prefix));
+        $segments = explode('/', $relativePath);
+
+        if (
+            $relativePath === ''
+            || str_contains($relativePath, '\\')
+            || in_array('', $segments, true)
+            || in_array('.', $segments, true)
+            || in_array('..', $segments, true)
+        ) {
+            return null;
+        }
+
+        return $relativePath;
+    }
+
+    private function canonicalDirectory(string $reference): string
+    {
+        $companyCode = trim((string) config('payroll.tenant_code', 'factory'), '/');
+
+        return "employees/{$companyCode}/{$reference}";
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function legacyDirectories(string $reference): array
+    {
+        $prefix = trim((string) config('payroll.files.legacy_prefix', 'Applicants'), '/');
+        $companyCode = trim((string) config('payroll.tenant_code', 'factory'), '/');
+
+        return [
+            "{$prefix}/{$reference}",
+            "{$prefix}/{$companyCode}/{$reference}",
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function sourceDirectories(string $reference): array
+    {
+        return array_values(array_unique([
+            ...$this->legacyDirectories($reference),
+            $this->canonicalDirectory($reference),
+        ]));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function tenantDirectories(string $reference): array
+    {
+        return array_values(array_unique([
+            $this->canonicalDirectory($reference),
+            ...$this->legacyDirectories($reference),
+        ]));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function allDirectories(string $reference): array
+    {
+        return array_values(array_unique([
+            ...$this->tenantDirectories($reference),
+            ...$this->sourceDirectories($reference),
+        ]));
     }
 
     /**
@@ -170,7 +360,7 @@ class EmployeeDocumentStorage
      *     editable: bool
      * }
      */
-    private function documentMetadata(Filesystem $disk, string $path): array
+    private function documentMetadata(Filesystem $disk, string $path, string $source = 'legacy_bucket'): array
     {
         $filename = basename($path);
         $extension = mb_strtolower(pathinfo($filename, PATHINFO_EXTENSION));
@@ -205,7 +395,7 @@ class EmployeeDocumentStorage
             'mime_type' => $this->mimeType($extension),
             'file_size' => $size,
             'url' => $url,
-            'source' => 'legacy_bucket',
+            'source' => $source,
             'editable' => false,
         ];
     }
@@ -233,15 +423,11 @@ class EmployeeDocumentStorage
         };
     }
 
-    private function employeeReference(Karyawan $employee): string
+    private function requireReference(Karyawan $employee): string
     {
-        $reference = preg_replace(
-            '/[^A-Za-z0-9_-]/',
-            '_',
-            trim((string) $employee->id_file_karyawan),
-        );
+        $reference = $this->referenceFor($employee);
 
-        if ($reference === null || $reference === '') {
+        if ($reference === null) {
             throw new RuntimeException('id_file_karyawan karyawan belum tersedia.');
         }
 
@@ -251,12 +437,46 @@ class EmployeeDocumentStorage
     private function cacheKey(string $reference): string
     {
         return 'employee_documents:'.sha1(
-            config('filesystems.disks.payroll_s3.bucket').'|'.$reference,
+            config('filesystems.disks.tenant_s3.bucket')
+                .'|'.config('filesystems.disks.payroll_s3.bucket')
+                .'|'.$reference
+                .'|'.($this->sourceFallbackEnabled() ? 'fallback' : 'tenant-only')
+                .'|'.self::CacheLayoutVersion,
         );
     }
 
     private function disk(): Filesystem
     {
-        return Storage::disk('payroll_s3');
+        return Storage::disk('tenant_s3');
+    }
+
+    /**
+     * @return array<string, Filesystem>
+     */
+    private function readDisks(): array
+    {
+        $disks = ['tenant_bucket' => $this->disk()];
+
+        if ($this->sourceFallbackEnabled()) {
+            $disks['legacy_bucket'] = Storage::disk('payroll_s3');
+        }
+
+        return $disks;
+    }
+
+    /**
+     * @return array<string, Filesystem>
+     */
+    private function mutationDisks(): array
+    {
+        return [
+            'tenant_bucket' => $this->disk(),
+            'legacy_bucket' => Storage::disk('payroll_s3'),
+        ];
+    }
+
+    private function sourceFallbackEnabled(): bool
+    {
+        return (bool) config('payroll.files.employee_document_source_fallback', true);
     }
 }
