@@ -465,6 +465,7 @@ class KaryawanMigrationService
                         sourceTable: 'companies',
                         sourceNameColumn: 'company_name',
                         targetTable: 'companies',
+                        preserveSourceIds: true,
                     ),
                     deletedRows: $deletedRows['companies'] ?? 0,
                 ),
@@ -477,6 +478,7 @@ class KaryawanMigrationService
                         sourceTable: 'placements',
                         sourceNameColumn: 'placement_name',
                         targetTable: 'directorates',
+                        preserveSourceIds: true,
                     ),
                     deletedRows: $deletedRows['directorates'] ?? 0,
                 ),
@@ -489,6 +491,7 @@ class KaryawanMigrationService
                         sourceTable: 'departments',
                         sourceNameColumn: 'nama_department',
                         targetTable: 'departments',
+                        preserveSourceIds: true,
                     ),
                     deletedRows: $deletedRows['departments'] ?? 0,
                 ),
@@ -501,6 +504,7 @@ class KaryawanMigrationService
                         sourceTable: 'jabatans',
                         sourceNameColumn: 'nama_jabatan',
                         targetTable: 'jabatans',
+                        preserveSourceIds: true,
                     ),
                     deletedRows: $deletedRows['jabatans'] ?? 0,
                 ),
@@ -509,7 +513,7 @@ class KaryawanMigrationService
                     label: 'Job Grade',
                     sourceTable: $this->jobGradeSourceLabel(),
                     targetTable: 'job_grades',
-                    result: $this->synchronizeJobGrades(),
+                    result: $this->synchronizeJobGrades(preserveSourceIds: true),
                     deletedRows: $deletedRows['job_grades'] ?? 0,
                 ),
             ];
@@ -998,6 +1002,7 @@ class KaryawanMigrationService
         string $sourceTable,
         string $sourceNameColumn,
         string $targetTable,
+        bool $preserveSourceIds = false,
     ): array {
         $sourceRows = DB::table($this->sourceTable($sourceTable))
             ->select('id', "{$sourceNameColumn} as name", 'created_at', 'updated_at')
@@ -1020,15 +1025,19 @@ class KaryawanMigrationService
         $payload = [];
 
         foreach ($validRows as $sourceRow) {
-            $payload[] = [
+            $payload[] = $this->masterDataPayload([
                 'name' => $sourceRow->name,
                 'created_at' => $sourceRow->created_at ?: now()->toDateTimeString(),
                 'updated_at' => $sourceRow->updated_at ?: now()->toDateTimeString(),
-            ];
+            ], $sourceRow, $preserveSourceIds);
         }
 
         if ($payload !== []) {
-            DB::table($targetTable)->upsert($payload, ['name'], ['updated_at']);
+            if ($preserveSourceIds) {
+                DB::table($targetTable)->insert($payload);
+            } else {
+                DB::table($targetTable)->upsert($payload, ['name'], ['updated_at']);
+            }
         }
 
         $targetIdsByName = $this->targetIdsByName($targetTable);
@@ -1052,9 +1061,25 @@ class KaryawanMigrationService
     }
 
     /**
+     * @param  array<string, mixed>  $attributes
+     * @return array<string, mixed>
+     */
+    private function masterDataPayload(array $attributes, object $sourceRow, bool $preserveSourceIds): array
+    {
+        if (! $preserveSourceIds) {
+            return $attributes;
+        }
+
+        return [
+            'id' => (int) $sourceRow->id,
+            ...$attributes,
+        ];
+    }
+
+    /**
      * @return array{source_count: int, created_count: int, updated_count: int, skipped_count: int, maps: array<int|string, int>}
      */
-    private function synchronizeJobGrades(): array
+    private function synchronizeJobGrades(bool $preserveSourceIds = false): array
     {
         if (! $this->sourceTableExists('jobgrades')) {
             return $this->synchronizeJobGradesFromLevelValues();
@@ -1076,16 +1101,20 @@ class KaryawanMigrationService
         $payload = [];
 
         foreach ($validRows as $sourceRow) {
-            $payload[] = [
+            $payload[] = $this->masterDataPayload([
                 'grade' => $sourceRow->grade,
                 'grade_name' => $sourceRow->grade_name,
                 'created_at' => $sourceRow->created_at ?: now()->toDateTimeString(),
                 'updated_at' => $sourceRow->updated_at ?: now()->toDateTimeString(),
-            ];
+            ], $sourceRow, $preserveSourceIds);
         }
 
         if ($payload !== []) {
-            DB::table('job_grades')->upsert($payload, ['grade'], ['grade_name', 'updated_at']);
+            if ($preserveSourceIds) {
+                DB::table('job_grades')->insert($payload);
+            } else {
+                DB::table('job_grades')->upsert($payload, ['grade'], ['grade_name', 'updated_at']);
+            }
         }
 
         $targetIdsByGrade = DB::table('job_grades')->pluck('id', 'grade')->all();
