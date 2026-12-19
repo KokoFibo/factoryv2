@@ -78,8 +78,18 @@ class AttendanceApiController extends Controller
             && ! $record->first_out
             && ! $record->second_in
             && $record->first_in;
+        $hourlyTwoPunchReturnStart = ! $policySettings->isMonthlyEmployee($employee)
+            && $slot === 'second_in'
+            && ! $record->first_in
+            && ! $record->first_out
+            && ! $record->second_in;
 
-        if ($previous && ! $record->{$previous} && ! $monthlyTwoPunchCheckout) {
+        if (
+            $previous
+            && ! $record->{$previous}
+            && ! $monthlyTwoPunchCheckout
+            && ! $hourlyTwoPunchReturnStart
+        ) {
             throw ValidationException::withMessages(['slot' => 'Catat jam sebelumnya terlebih dahulu.']);
         }
 

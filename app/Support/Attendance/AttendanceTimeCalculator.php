@@ -76,14 +76,12 @@ class AttendanceTimeCalculator
                 $punches,
                 $schedule->profile,
             );
-            $workedHours = (float) floor(
-                min(
-                    $schedule->standardWorkHours,
-                    $this->hoursBetween(
-                        $secondIn,
-                        $this->minimum($secondOut, $schedule->expectedCheckOut),
-                    ),
-                ) + 0.000001,
+            $workedHours = $this->floorPartialTwoPunchHours(
+                $schedule,
+                $this->hoursBetween(
+                    $secondIn,
+                    $this->minimum($secondOut, $schedule->expectedCheckOut),
+                ),
             );
             $overtimeHours = $this->floorToHalfHour(
                 $this->hoursBetween(
@@ -148,14 +146,12 @@ class AttendanceTimeCalculator
                 'first in',
                 $notes,
             );
-            $workedHours = (float) floor(
-                min(
-                    $schedule->standardWorkHours,
-                    $this->hoursBetween(
-                        $creditedFirstStart,
-                        $this->minimum($firstOut, $schedule->expectedCheckOut),
-                    ),
-                ) + 0.000001,
+            $workedHours = $this->floorPartialTwoPunchHours(
+                $schedule,
+                $this->hoursBetween(
+                    $creditedFirstStart,
+                    $this->minimum($firstOut, $schedule->expectedCheckOut),
+                ),
             );
             $notes = [
                 ...$notes,
@@ -703,27 +699,23 @@ class AttendanceTimeCalculator
                     'first in',
                     $notes,
                 );
-                $workedHours = (float) floor(
-                    min(
-                        $schedule->standardWorkHours,
-                        $this->hoursBetween(
-                            $creditedFirstStart,
-                            $this->minimum($firstOut, $regularEnd),
-                        ),
-                    ) + 0.000001,
+                $workedHours = $this->floorPartialTwoPunchHours(
+                    $schedule,
+                    $this->hoursBetween(
+                        $creditedFirstStart,
+                        $this->minimum($firstOut, $regularEnd),
+                    ),
                 );
                 $workedHoursCalculatedFromEvents = true;
                 $overtimeReference = $firstOut;
                 $notes[] = 'Dua punch hanya membentuk segmen pagi; jam kerja dihitung dari segmen aktual, dibulatkan ke bawah ke jam penuh, dan record wajib review.';
             } elseif ($secondIn !== null && $secondOut !== null) {
-                $workedHours = (float) floor(
-                    min(
-                        $schedule->standardWorkHours,
-                        $this->hoursBetween(
-                            $secondIn,
-                            $this->minimum($secondOut, $regularEnd),
-                        ),
-                    ) + 0.000001,
+                $workedHours = $this->floorPartialTwoPunchHours(
+                    $schedule,
+                    $this->hoursBetween(
+                        $secondIn,
+                        $this->minimum($secondOut, $regularEnd),
+                    ),
                 );
                 $workedHoursCalculatedFromEvents = true;
                 $notes[] = 'Dua punch hanya membentuk segmen setelah istirahat; jam kerja dihitung dari segmen aktual, dibulatkan ke bawah ke jam penuh, dan record wajib review.';
@@ -1815,6 +1807,19 @@ class AttendanceTimeCalculator
         $hours = max(0.0, $hours);
 
         if ($schedule->shift === 'day' && $schedule->expectedCheckIn->isFriday()) {
+            return $this->floorToHalfHour($hours);
+        }
+
+        return (float) floor($hours + 0.000001);
+    }
+
+    private function floorPartialTwoPunchHours(
+        AttendanceSchedule $schedule,
+        float $hours,
+    ): float {
+        $hours = min($schedule->standardWorkHours, max(0.0, $hours));
+
+        if ($schedule->expectedCheckIn->isFriday()) {
             return $this->floorToHalfHour($hours);
         }
 

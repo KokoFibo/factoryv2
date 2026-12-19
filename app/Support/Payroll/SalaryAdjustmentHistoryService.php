@@ -39,6 +39,7 @@ class SalaryAdjustmentHistoryService
             'new_thr_period' => $employee->thr_period,
             'reason' => 'Gaji awal saat karyawan dibuat',
             'created_by' => $actor->id,
+            'created_by_name' => $actor->name,
         ]);
     }
 
@@ -74,6 +75,7 @@ class SalaryAdjustmentHistoryService
             'new_thr_period' => $employee->thr_period,
             'reason' => 'Perubahan manual data Employee',
             'created_by' => $actor->id,
+            'created_by_name' => $actor->name,
         ]);
     }
 
@@ -106,6 +108,7 @@ class SalaryAdjustmentHistoryService
             'reason' => $reason,
             'raw_data' => $metadata,
             'created_by' => $actor->id,
+            'created_by_name' => $actor->name,
         ]);
     }
 }

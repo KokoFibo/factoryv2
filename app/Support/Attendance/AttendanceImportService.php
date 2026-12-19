@@ -525,7 +525,7 @@ class AttendanceImportService
 
         if ($requiredPunchCount === 2 && count($effectivePunches) === 2) {
             return $isMonthlyEmployee
-                ? $this->monthlyTwoPunchSlots($effectivePunches, $schedule)
+                ? $this->twoPunchClockSlots($effectivePunches, $schedule)
                 : [
                     'first_in' => $effectivePunches[0],
                     'first_out' => null,
@@ -534,6 +534,10 @@ class AttendanceImportService
                     'overtime_in' => null,
                     'overtime_out' => null,
                 ];
+        }
+
+        if (count($effectivePunches) === 2) {
+            return $this->twoPunchClockSlots($effectivePunches, $schedule);
         }
 
         $breakWindowSlots = $this->breakWindowClockSlots($effectivePunches, $schedule);
@@ -890,7 +894,7 @@ class AttendanceImportService
      * @param  list<array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}>  $punches
      * @return array<string, array{raw_value: string, punched_at: CarbonImmutable, is_next_day: bool, sequence: int}|null>
      */
-    private function monthlyTwoPunchSlots(
+    private function twoPunchClockSlots(
         array $punches,
         AttendanceSchedule $schedule,
     ): array {
@@ -911,47 +915,38 @@ class AttendanceImportService
             return $slots;
         }
 
-        if (! $this->isWithinBreakWindow(
+        $firstWithinBreak = $this->isWithinBreakWindow(
             $first['punched_at'],
             $schedule->breakWindowStart,
             $schedule->breakWindowEnd,
-        )) {
+        );
+        $secondWithinBreak = $this->isWithinBreakWindow(
+            $second['punched_at'],
+            $schedule->breakWindowStart,
+            $schedule->breakWindowEnd,
+        );
+
+        if (! $firstWithinBreak) {
             $slots['first_in'] = $first;
-            $slots[$this->isWithinBreakWindow(
+            $breakMatcher = new AttendanceBreakRuleMatcher;
+            $secondIsBreakOut = $breakMatcher->match(
+                $schedule,
                 $second['punched_at'],
-                $schedule->breakWindowStart,
-                $schedule->breakWindowEnd,
-            ) ? 'first_out' : 'second_out'] = $second;
+            ) !== null;
+            $slots[$secondIsBreakOut ? 'first_out' : 'second_out'] = $second;
 
             return $slots;
         }
 
-        $breakStartsAt = $schedule->expectedCheckIn->startOfDay()
-            ->setTimeFromTimeString($schedule->breakWindowStart);
-        $breakEndsAt = $schedule->expectedCheckIn->startOfDay()
-            ->setTimeFromTimeString($schedule->breakWindowEnd);
-
-        if ($breakStartsAt->lessThan($schedule->expectedCheckIn)) {
-            $breakStartsAt = $breakStartsAt->addDay();
-        }
-
-        if ($breakEndsAt->lessThanOrEqualTo($breakStartsAt)) {
-            $breakEndsAt = $breakEndsAt->addDay();
-        }
-
-        $startsFirst = abs($first['punched_at']->getTimestamp() - $breakStartsAt->getTimestamp())
-            <= abs($first['punched_at']->getTimestamp() - $breakEndsAt->getTimestamp());
-        $slots[$startsFirst ? 'first_out' : 'second_in'] = $first;
-
-        if (! $this->isWithinBreakWindow(
-            $second['punched_at'],
-            $schedule->breakWindowStart,
-            $schedule->breakWindowEnd,
-        )) {
+        if (! $secondWithinBreak) {
+            $slots['second_in'] = $first;
             $slots['second_out'] = $second;
-        } elseif ($startsFirst) {
-            $slots['second_in'] = $second;
+
+            return $slots;
         }
+
+        $slots['first_out'] = $first;
+        $slots['second_in'] = $second;
 
         return $slots;
     }

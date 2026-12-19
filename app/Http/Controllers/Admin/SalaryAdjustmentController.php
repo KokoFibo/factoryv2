@@ -103,7 +103,8 @@ class SalaryAdjustmentController extends Controller
                     'changed_rows' => (int) $operation->changed_rows,
                     'changed_at' => $latest?->created_at?->toIso8601String(),
                     'undo_expires_at' => $undoExpiresAt->toIso8601String(),
-                    'created_by' => $latest?->creator?->name,
+                    'created_by' => $latest?->created_by_name
+                        ?: $latest?->creator?->name,
                     'reason' => $latest?->reason,
                     'action' => $action,
                     'action_label' => match ($action) {
@@ -291,7 +292,8 @@ class SalaryAdjustmentController extends Controller
                 'filename' => $history->batch->original_filename,
                 'period_month' => $history->batch->period_month,
             ] : null,
-            'created_by' => $history->creator?->name,
+            'created_by' => $history->created_by_name
+                ?: $history->creator?->name,
             'created_at' => $history->created_at?->toIso8601String(),
             ...$this->undoStatus($history),
         ];

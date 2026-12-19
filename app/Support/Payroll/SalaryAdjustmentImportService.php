@@ -156,6 +156,7 @@ class SalaryAdjustmentImportService
                     'reason' => $row['reason'],
                     'raw_data' => $row['raw_data'],
                     'created_by' => $actor->id,
+                    'created_by_name' => $actor->name,
                 ]);
                 $changedRows++;
             }

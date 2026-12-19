@@ -14,7 +14,7 @@ use Throwable;
 
 class LegacySalaryHistoryImportService
 {
-    private const SourceTables = ['payrolls', 'payrolls_1'];
+    private const SourceTables = ['payrolls'];
 
     /**
      * @return array<string, mixed>
@@ -91,8 +91,20 @@ class LegacySalaryHistoryImportService
         $created = 0;
         $updated = 0;
         $unchanged = 0;
+        $removedObsolete = 0;
 
-        DB::transaction(function () use ($plan, $actor, &$created, &$updated, &$unchanged): void {
+        DB::transaction(function () use (
+            $plan,
+            $actor,
+            &$created,
+            &$updated,
+            &$unchanged,
+            &$removedObsolete,
+        ): void {
+            $removedObsolete = SalaryAdjustmentHistory::query()
+                ->where('legacy_source_table', 'payrolls_1')
+                ->delete();
+
             foreach ($plan['rows'] as $row) {
                 $history = SalaryAdjustmentHistory::query()->firstOrNew([
                     'legacy_source_table' => $row['attributes']['legacy_source_table'],
@@ -131,6 +143,7 @@ class LegacySalaryHistoryImportService
             'created' => $created,
             'updated' => $updated,
             'unchanged' => $unchanged,
+            'removed_obsolete' => $removedObsolete,
         ];
     }
 
@@ -301,10 +314,6 @@ class LegacySalaryHistoryImportService
 
                 $key = $nip.'|'.$period;
 
-                if ($table === 'payrolls_1' && isset($snapshots[$key])) {
-                    continue;
-                }
-
                 $snapshots[$key] = [
                     'id' => (int) $row->id,
                     'nip' => $nip,
@@ -317,6 +326,12 @@ class LegacySalaryHistoryImportService
                     'source_table' => $table,
                 ];
             }
+        }
+
+        if ($loadedTables === []) {
+            throw new RuntimeException(
+                "Tabel payrolls tidak ditemukan di database {$sourceDatabase}.",
+            );
         }
 
         $grouped = [];

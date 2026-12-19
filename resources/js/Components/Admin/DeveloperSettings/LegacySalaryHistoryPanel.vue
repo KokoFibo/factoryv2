@@ -25,7 +25,7 @@ function preview() {
 
 function runImport() {
     confirm.require({
-        message: "Import riwayat gaji dari payroll lama? Proses ini idempotent dan tidak mengubah database lama.",
+        message: "Import riwayat gaji dari payroll lama? Data dibaca hanya dari tabel payrolls, riwayat lama dari payrolls_1 akan dibersihkan, dan database sumber tidak diubah.",
         header: "Import riwayat gaji?",
         icon: "pi pi-exclamation-triangle",
         rejectLabel: "Batal",
@@ -56,8 +56,9 @@ function formatNumber(value) {
                 <div>
                     <h2 class="text-base font-bold text-slate-950 dark:text-white">Import riwayat gaji lama</h2>
                     <p class="mt-1 max-w-4xl text-xs leading-5 text-slate-500 dark:text-slate-400">
-                        Membaca snapshot payroll lama sebagai sumber utama. Data hanya dibaca dari
+                        Membaca langsung tabel <span class="font-mono font-semibold">payrolls</span> dari
                         <span class="font-semibold">{{ sourceDatabase || "database source" }}</span>.
+                        Tabel sumber lain tidak digunakan.
                     </p>
                 </div>
                 <div class="flex flex-wrap gap-2">
@@ -108,10 +109,13 @@ function formatNumber(value) {
                     </div>
                 </div>
 
-                <div v-if="result.mode === 'import'" class="mt-4 grid gap-3 sm:grid-cols-3">
+                <div v-if="result.mode === 'import'" class="mt-4 flex flex-wrap gap-2">
                     <Tag severity="success">Dibuat: {{ formatNumber(result.created) }}</Tag>
                     <Tag severity="info">Diperbarui: {{ formatNumber(result.updated) }}</Tag>
                     <Tag severity="secondary">Tidak berubah: {{ formatNumber(result.unchanged) }}</Tag>
+                    <Tag v-if="Number(result.removed_obsolete) > 0" severity="warn">
+                        Riwayat payrolls_1 dibersihkan: {{ formatNumber(result.removed_obsolete) }}
+                    </Tag>
                 </div>
 
                 <div v-if="result.unmatched_nips?.length" class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">

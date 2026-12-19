@@ -98,6 +98,7 @@ test('salary adjustment upload can update only bonus', function () {
         ->and($employee->gaji_overtime)->toBe(500_000)
         ->and($history)
         ->source->toBe('bulk_import')
+        ->created_by_name->toBe($admin->name)
         ->bonus_amount->toBe(750_000)
         ->new_base_salary->toBeNull()
         ->new_overtime_salary->toBeNull()
