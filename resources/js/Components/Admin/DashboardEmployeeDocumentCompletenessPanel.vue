@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { useForm, usePage } from "@inertiajs/vue3";
 import EmptyState from "@/Components/Admin/EmptyState.vue";
 import EmployeeFileGallery from "@/Components/Admin/EmployeeFileGallery.vue";
+import FormField from "@/Components/Admin/FormField.vue";
 import SearchFilterToolbar from "@/Components/Admin/SearchFilterToolbar.vue";
 
 const page = usePage();
@@ -517,34 +518,33 @@ function completenessLabel(employee) {
                         Seluruh karyawan aktif sudah memiliki enam dokumen wajib.
                     </div>
 
-                    <div v-if="detailsOpen" class="space-y-4 border-t border-slate-200 pt-5 dark:border-slate-800">
-                        <SearchFilterToolbar
-                            v-model="filters.search"
-                            v-model:expanded="filtersExpanded"
-                            panel-id="dashboard-employee-document-filter"
-                            placeholder="Cari nama, NIP, atau ID dokumen"
-                            :filter-count="activeFilterCount"
-                            clear-tooltip="Hapus kata pencarian"
-                            :filter-tooltip="filtersExpanded ? 'Sembunyikan filter' : 'Tampilkan filter'"
-                            @search="onSearch"
-                        >
-                            <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                                <p class="text-xs font-medium text-slate-500 dark:text-slate-400">
-                                    Persempit karyawan berdasarkan company, kondisi, dokumen kurang, atau tanggal diterima.
-                                </p>
-                                <Button
-                                    label="Reset filter"
-                                    icon="pi pi-filter-slash"
-                                    severity="secondary"
-                                    text
-                                    size="small"
-                                    :disabled="activeFilterCount === 0 && !filters.search"
-                                    @click="resetFilters"
-                                />
-                            </div>
-                            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-                                <label class="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                                    <span>Company</span>
+                    <div v-if="detailsOpen" class="border-t border-slate-200 pt-5 dark:border-slate-800">
+                        <div class="mb-5">
+                            <SearchFilterToolbar
+                                v-model="filters.search"
+                                v-model:expanded="filtersExpanded"
+                                panel-id="dashboard-employee-document-filter"
+                                placeholder="Cari nama, NIP, atau ID dokumen"
+                                :filter-count="activeFilterCount"
+                                clear-tooltip="Hapus kata pencarian"
+                                :filter-tooltip="filtersExpanded ? 'Sembunyikan filter' : 'Tampilkan filter'"
+                                @search="onSearch"
+                            >
+                                <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                    <p class="text-xs font-medium text-slate-500 dark:text-slate-400">
+                                        Persempit karyawan berdasarkan company, kondisi, dokumen kurang, atau tanggal diterima.
+                                    </p>
+                                    <Button
+                                        label="Reset filter"
+                                        icon="pi pi-filter-slash"
+                                        severity="secondary"
+                                        text
+                                        size="small"
+                                        :disabled="activeFilterCount === 0 && !filters.search"
+                                        @click="resetFilters"
+                                    />
+                                </div>
+                                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                                     <Select
                                         v-model="filters.company"
                                         :options="companyOptions"
@@ -552,12 +552,9 @@ function completenessLabel(employee) {
                                         option-value="value"
                                         placeholder="Semua company"
                                         show-clear
-                                        class="w-full"
+                                        class="h-11 w-full"
                                         @update:model-value="applyFilters"
                                     />
-                                </label>
-                                <label class="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                                    <span>Kondisi</span>
                                     <Select
                                         v-model="filters.condition"
                                         :options="conditionOptions"
@@ -565,12 +562,9 @@ function completenessLabel(employee) {
                                         option-value="value"
                                         placeholder="Semua kondisi"
                                         show-clear
-                                        class="w-full"
+                                        class="h-11 w-full"
                                         @update:model-value="applyFilters"
                                     />
-                                </label>
-                                <label class="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                                    <span>Dokumen kurang</span>
                                     <Select
                                         v-model="filters.missing"
                                         :options="missingOptions"
@@ -578,34 +572,32 @@ function completenessLabel(employee) {
                                         option-value="value"
                                         placeholder="Semua dokumen"
                                         show-clear
-                                        class="w-full"
+                                        class="h-11 w-full"
                                         @update:model-value="applyFilters"
                                     />
-                                </label>
-                                <label class="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                                    <span>Tanggal diterima mulai</span>
-                                    <InputText
-                                        v-model="filters.start_date"
-                                        type="date"
-                                        :max="filters.end_date || undefined"
-                                        class="w-full"
-                                        @change="applyFilters"
-                                    />
-                                </label>
-                                <label class="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                                    <span>Tanggal diterima akhir</span>
-                                    <InputText
-                                        v-model="filters.end_date"
-                                        type="date"
-                                        :min="filters.start_date || undefined"
-                                        class="w-full"
-                                        @change="applyFilters"
-                                    />
-                                </label>
-                            </div>
-                        </SearchFilterToolbar>
+                                    <FormField label="Dari tanggal diterima">
+                                        <InputText
+                                            v-model="filters.start_date"
+                                            type="date"
+                                            :max="filters.end_date || undefined"
+                                            class="h-11 w-full"
+                                            @change="applyFilters"
+                                        />
+                                    </FormField>
+                                    <FormField label="Sampai tanggal diterima">
+                                        <InputText
+                                            v-model="filters.end_date"
+                                            type="date"
+                                            :min="filters.start_date || undefined"
+                                            class="h-11 w-full"
+                                            @change="applyFilters"
+                                        />
+                                    </FormField>
+                                </div>
+                            </SearchFilterToolbar>
+                        </div>
 
-                        <Message v-if="detailsError" severity="error" :closable="false">
+                        <Message v-if="detailsError" severity="error" :closable="false" class="mb-4">
                             {{ detailsError }}
                         </Message>
 
@@ -677,7 +669,7 @@ function completenessLabel(employee) {
                             </Column>
                         </DataTable>
 
-                        <div class="flex flex-col gap-3 rounded-xl border border-slate-200 px-3 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300 sm:flex-row sm:items-center sm:justify-between">
+                        <div class="mt-4 flex flex-col gap-3 rounded-xl border border-slate-200 px-3 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300 sm:flex-row sm:items-center sm:justify-between">
                             <div class="flex items-center gap-3">
                                 <span>
                                     Menampilkan {{ formatNumber(startIndex) }}–{{ formatNumber(endIndex) }}
