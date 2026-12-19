@@ -24,6 +24,7 @@ use App\Support\Attendance\AttendancePolicySettings;
 use App\Support\Attendance\LeavePolicySettings;
 use App\Support\MasterDataResources;
 use App\Support\Payroll\BlacklistRecoveryService;
+use App\Support\Payroll\EmployeeIdCardSettings;
 use App\Support\Payroll\KaryawanEmploymentService;
 use App\Support\Payroll\KaryawanMigrationService;
 use App\Support\Payroll\LegacySalaryHistoryImportService;
@@ -52,6 +53,7 @@ class DeveloperSettingsController extends Controller
         AttendancePolicySettings $attendancePolicySettings,
         LeavePolicySettings $leavePolicySettings,
         BlacklistRecoveryService $blacklistRecovery,
+        EmployeeIdCardSettings $employeeIdCardSettings,
     ): Response {
         Gate::authorize('access-developer-settings');
 
@@ -395,6 +397,7 @@ class DeveloperSettingsController extends Controller
             'calendarOverrides' => $calendarOverrides,
             'attendanceExemptions' => $attendanceExemptions,
             'applicationSettings' => $applicationSettings,
+            'employeeIdCardEnabled' => $employeeIdCardSettings->enabled(),
             'leavePolicySettings' => $leavePolicySettings->values(),
             'annualLeavePolicies' => $annualLeavePolicies,
             'activeEmployeeCount' => $activeEmployeeCount,
@@ -566,6 +569,27 @@ class DeveloperSettingsController extends Controller
             'type' => 'success',
             'title' => 'Parameter aplikasi diperbarui',
             'message' => 'Nama organisasi, batas JP, dan tarif JKK berhasil disimpan.',
+        ]);
+    }
+
+    public function updateEmployeeIdCardSettings(
+        Request $request,
+        EmployeeIdCardSettings $settings,
+    ): RedirectResponse {
+        Gate::authorize('access-developer-settings');
+
+        $validated = $request->validate([
+            'enabled' => ['required', 'boolean'],
+        ]);
+        $enabled = (bool) $validated['enabled'];
+        $settings->updateEnabled($enabled);
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'title' => 'Pengaturan ID Card diperbarui',
+            'message' => $enabled
+                ? 'Tombol cetak ID Card karyawan sekarang aktif.'
+                : 'Tombol cetak ID Card karyawan sekarang nonaktif.',
         ]);
     }
 

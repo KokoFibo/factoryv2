@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from "vue";
 import { useForm } from "@inertiajs/vue3";
+import EmptyState from "@/Components/Admin/EmptyState.vue";
 import FormField from "@/Components/Admin/FormField.vue";
 
 const props = defineProps({

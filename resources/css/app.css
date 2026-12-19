@@ -214,6 +214,161 @@ body {
     }
 }
 
+@page employee-id-card {
+    size: 54mm 85mm;
+    margin: 0;
+}
+
+.employee-id-card-page {
+    display: flex;
+    min-height: 100vh;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.25rem;
+    background: #e2e8f0;
+    padding: 2rem 1rem;
+}
+
+.employee-id-card-screen-toolbar {
+    display: flex;
+    width: min(100%, 22rem);
+    flex-direction: column;
+    gap: 0.75rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 1rem;
+    background: #fff;
+    padding: 0.875rem 1rem;
+    color: #334155;
+    font-size: 0.75rem;
+    box-shadow: 0 10px 30px rgb(15 23 42 / 0.08);
+}
+
+.employee-id-card-screen-actions {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.employee-id-card {
+    --id-card-name-top: 55.5mm;
+    --id-card-name-left: 4mm;
+    --id-card-name-width: 46mm;
+    --id-card-row-left: 3.5mm;
+    --id-card-row-width: 46mm;
+    --id-card-nip-top: 63.5mm;
+    --id-card-department-top: 69.4mm;
+    --id-card-jabatan-top: 75.4mm;
+    position: relative;
+    width: 54mm;
+    height: 85mm;
+    flex: 0 0 auto;
+    overflow: hidden;
+    border: 0.25mm dashed #94a3b8;
+    border-radius: 2.5mm;
+    background: #fff;
+    color: #0f172a;
+    font-family: Arial, Helvetica, sans-serif;
+    box-shadow: 0 14px 34px rgb(15 23 42 / 0.18);
+}
+
+.employee-id-card__name,
+.employee-id-card__row {
+    position: absolute;
+    margin: 0;
+    color: #111827;
+    font-family: Arial, Helvetica, sans-serif;
+    text-transform: uppercase;
+}
+
+.employee-id-card__name {
+    top: var(--id-card-name-top);
+    left: var(--id-card-name-left);
+    width: var(--id-card-name-width);
+    text-align: center;
+    font-weight: 700;
+    font-style: italic;
+    line-height: 1;
+    white-space: nowrap;
+    letter-spacing: 0.015em;
+}
+
+.employee-id-card__row {
+    left: var(--id-card-row-left);
+    display: grid;
+    width: var(--id-card-row-width);
+    grid-template-columns: 18mm 2mm minmax(0, 1fr);
+    align-items: start;
+    column-gap: 0.5mm;
+    line-height: 1.06;
+}
+
+.employee-id-card__row--nip {
+    top: var(--id-card-nip-top);
+}
+
+.employee-id-card__row--department {
+    top: var(--id-card-department-top);
+}
+
+.employee-id-card__row--jabatan {
+    top: var(--id-card-jabatan-top);
+}
+
+.employee-id-card__label,
+.employee-id-card__colon {
+    font-size: 6.5pt;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.employee-id-card__value {
+    min-width: 0;
+    font-size: 7.5pt;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.06;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+@media print {
+    html.employee-id-card-printing,
+    body.employee-id-card-printing,
+    body.employee-id-card-printing #app,
+    body.employee-id-card-printing .employee-id-card-page {
+        width: 54mm !important;
+        height: 85mm !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+        background: #fff !important;
+        page: employee-id-card;
+    }
+
+    html.employee-id-card-printing {
+        overflow: hidden !important;
+        background: #fff !important;
+    }
+
+    body.employee-id-card-printing .employee-id-card-page {
+        display: block;
+    }
+
+    body.employee-id-card-printing .employee-id-card-screen-toolbar {
+        display: none !important;
+    }
+
+    body.employee-id-card-printing .employee-id-card {
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent !important;
+        box-shadow: none;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     html {
         scroll-behavior: auto;

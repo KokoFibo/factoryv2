@@ -24,6 +24,7 @@ use App\Support\DashboardMetricsService;
 use App\Support\FrontendTableColumnSettings;
 use App\Support\KaryawanOptions;
 use App\Support\Payroll\EmployeeDocumentStorage;
+use App\Support\Payroll\EmployeeIdCardSettings;
 use App\Support\Payroll\KaryawanEmploymentService;
 use App\Support\Payroll\KaryawanExcelExporter;
 use App\Support\Payroll\KaryawanExcelKhususExporter;
@@ -90,6 +91,7 @@ class EmployeeController extends Controller
         private readonly PayrollService $payrollService,
         private readonly KaryawanEmploymentService $employment,
         private readonly FrontendTableColumnSettings $tableColumns,
+        private readonly EmployeeIdCardSettings $idCardSettings,
     ) {}
 
     public function index(Request $request): Response
@@ -157,6 +159,7 @@ class EmployeeController extends Controller
             'karyawans' => $karyawans,
             'bankAccountAudit' => $this->metrics->bankAccountAudit(),
             'canManageSalaryAdjustment' => $request->user()->can('manage-salary-adjustments'),
+            'canPrintIdCard' => $this->idCardSettings->enabled(),
             'incompleteEmployees' => $incompleteEmployees,
             'extraColumns' => $this->tableColumns->visibleColumns('employees'),
             'filters' => $filters,
@@ -401,6 +404,24 @@ class EmployeeController extends Controller
             'documentsError' => $documents['error'],
             'employmentEvents' => $events,
             'canMutateEmployment' => $request->user()->can('update', $karyawan),
+        ]);
+    }
+
+    public function printIdCard(Karyawan $karyawan): Response
+    {
+        Gate::authorize('view', $karyawan);
+        abort_unless($this->idCardSettings->enabled(), 404);
+        $karyawan->loadMissing(['department:id,name', 'jabatan:id,name']);
+
+        return Inertia::render('Employees/IdCardPrint', [
+            'nama' => filled($karyawan->nama) ? (string) $karyawan->nama : '-',
+            'nip' => filled($karyawan->nip) ? (string) $karyawan->nip : '-',
+            'department' => filled($karyawan->department?->name)
+                ? $karyawan->department->name
+                : '-',
+            'jabatan' => filled($karyawan->jabatan?->name)
+                ? $karyawan->jabatan->name
+                : '-',
         ]);
     }
 

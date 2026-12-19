@@ -21,6 +21,7 @@ const props = defineProps({
     canSendNotifications: { type: Boolean, default: false },
     notificationCampaigns: { type: Array, default: () => [] },
     notificationAudienceOptions: { type: Object, required: true },
+    canPrintIdCard: { type: Boolean, default: false },
 });
 
 const confirm = useConfirm();
@@ -270,6 +271,14 @@ function openWhatsApp(value) {
     }
 
     window.open(`https://wa.me/${number}`, "_blank", "noopener,noreferrer");
+}
+
+function printIdCard(employee) {
+    window.open(
+        route("admin.employees.id-card.print", { karyawan: employee.uuid }),
+        "_blank",
+        "noopener,noreferrer",
+    );
 }
 
 function exportEmployees() {
@@ -736,34 +745,48 @@ function extraColumnLabel(data, column) {
                                 <FrontendTableCell page="employees" :column="column" :data="data" />
                             </template>
                         </Column>
-                        <Column header="Aksi" frozen align-frozen="right" style="min-width: 170px">
+                        <Column header="Aksi" frozen align-frozen="right" style="min-width: 132px">
                             <template #body="{ data }">
-                                <div class="flex items-center justify-end gap-1">
-                                    <Link :href="route('admin.employees.show', { karyawan: data.uuid })">
-                                        <Button icon="pi pi-eye" text rounded severity="secondary" aria-label="Lihat detail karyawan" />
-                                    </Link>
-                                    <Button
-                                        v-if="normalizedWhatsAppNumber(data.hp)"
-                                        icon="pi pi-whatsapp"
-                                        text
-                                        rounded
-                                        severity="success"
-                                        :aria-label="`Hubungi ${data.nama} melalui WhatsApp`"
-                                        :title="`Hubungi ${data.nama} melalui WhatsApp`"
-                                        @click="openWhatsApp(data.hp)"
-                                    />
-                                    <Link v-if="canMutate" :href="route('admin.employees.edit', { karyawan: data.uuid })">
-                                        <Button icon="pi pi-pencil" text rounded severity="secondary" aria-label="Edit karyawan" />
-                                    </Link>
-                                    <Button
-                                        v-if="canDeleteEmployee"
-                                        icon="pi pi-trash"
-                                        text
-                                        rounded
-                                        severity="danger"
-                                        aria-label="Hapus karyawan"
-                                        @click="deleteEmployee(data)"
-                                    />
+                                <div class="flex flex-col items-end gap-0.5">
+                                    <div class="flex items-center justify-end gap-0.5">
+                                        <Link :href="route('admin.employees.show', { karyawan: data.uuid })">
+                                            <Button icon="pi pi-eye" text rounded severity="secondary" aria-label="Lihat detail karyawan" />
+                                        </Link>
+                                        <Button
+                                            v-if="normalizedWhatsAppNumber(data.hp)"
+                                            icon="pi pi-whatsapp"
+                                            text
+                                            rounded
+                                            severity="success"
+                                            :aria-label="`Hubungi ${data.nama} melalui WhatsApp`"
+                                            :title="`Hubungi ${data.nama} melalui WhatsApp`"
+                                            @click="openWhatsApp(data.hp)"
+                                        />
+                                        <Button
+                                            v-if="canPrintIdCard"
+                                            icon="pi pi-id-card"
+                                            text
+                                            rounded
+                                            severity="secondary"
+                                            aria-label="Cetak ID Card karyawan"
+                                            title="Cetak ID Card 54 × 85 mm"
+                                            @click="printIdCard(data)"
+                                        />
+                                    </div>
+                                    <div v-if="canMutate || canDeleteEmployee" class="flex items-center justify-end gap-0.5">
+                                        <Link v-if="canMutate" :href="route('admin.employees.edit', { karyawan: data.uuid })">
+                                            <Button icon="pi pi-pencil" text rounded severity="secondary" aria-label="Edit karyawan" />
+                                        </Link>
+                                        <Button
+                                            v-if="canDeleteEmployee"
+                                            icon="pi pi-trash"
+                                            text
+                                            rounded
+                                            severity="danger"
+                                            aria-label="Hapus karyawan"
+                                            @click="deleteEmployee(data)"
+                                        />
+                                    </div>
                                 </div>
                             </template>
                         </Column>

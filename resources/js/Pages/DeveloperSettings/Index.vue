@@ -49,6 +49,7 @@ const props = defineProps({
     attendanceToleranceMinutes: { type: Number, required: true },
     attendanceRequiredPunchCount: { type: Number, required: true },
     applicationSettings: { type: Object, required: true },
+    employeeIdCardEnabled: { type: Boolean, default: false },
     leavePolicySettings: { type: Object, required: true },
     activeEmployeeCount: { type: Number, required: true },
     bulkLeaveAssignment: { type: Object, required: true },
@@ -85,6 +86,9 @@ const applicationSettingsForm = useForm({
     company_name: props.applicationSettings.company_name,
     jp_salary_cap: props.applicationSettings.jp_salary_cap,
     jkk_company_rate: props.applicationSettings.jkk_company_rate,
+});
+const employeeIdCardForm = useForm({
+    enabled: Boolean(props.employeeIdCardEnabled),
 });
 const leavePolicyForm = useForm({
     employee_request_enabled: Boolean(props.leavePolicySettings.employee_request_enabled),
@@ -249,6 +253,18 @@ function saveApplicationSettings() {
         route("admin.developer-settings.application-settings.update"),
         { preserveScroll: true },
     );
+}
+
+function saveEmployeeIdCardSetting(enabled) {
+    employeeIdCardForm.enabled = Boolean(enabled);
+    employeeIdCardForm.clearErrors();
+    employeeIdCardForm.put(route("admin.developer-settings.employee-id-card.update"), {
+        preserveScroll: true,
+        preserveState: true,
+        onError: () => {
+            employeeIdCardForm.enabled = Boolean(props.employeeIdCardEnabled);
+        },
+    });
 }
 
 function saveLeavePolicy() {
@@ -570,6 +586,47 @@ function copyMasterData() {
                         </FormField>
                         <Button type="submit" label="Simpan toleransi" icon="pi pi-check" severity="primary" :loading="attendanceToleranceForm.processing" />
                     </form>
+                </template>
+            </Card>
+
+            <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+                <template #title>
+                    <div class="px-1">
+                        <h2 class="text-base font-bold text-slate-950 dark:text-white">ID Card Karyawan</h2>
+                        <p class="mt-1 text-xs font-normal leading-5 text-slate-500 dark:text-slate-400">
+                            Mengaktifkan tombol cetak ID Card pada kolom Aksi halaman Employee. Ukuran cetak 54 × 85 mm,
+                            hanya memuat NIP, Department, dan Jabatan. Default nonaktif.
+                        </p>
+                    </div>
+                </template>
+                <template #content>
+                    <div class="flex flex-col gap-5 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-950/30">
+                        <div class="flex items-start gap-3">
+                            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+                                <i class="pi pi-id-card" />
+                            </span>
+                            <div>
+                                <p class="text-sm font-semibold text-slate-900 dark:text-white">Cetak ID Card karyawan</p>
+                                <p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
+                                    Tersedia untuk Admin, Senior Admin, Super Admin, dan Developer saat fitur aktif.
+                                </p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <Tag :severity="employeeIdCardForm.enabled ? 'success' : 'secondary'">
+                                {{ employeeIdCardForm.processing ? "MENYIMPAN" : (employeeIdCardForm.enabled ? "AKTIF" : "NONAKTIF") }}
+                            </Tag>
+                            <ToggleSwitch
+                                :model-value="employeeIdCardForm.enabled"
+                                :disabled="employeeIdCardForm.processing"
+                                aria-label="Aktifkan cetak ID Card karyawan"
+                                @update:model-value="saveEmployeeIdCardSetting"
+                            />
+                        </div>
+                    </div>
+                    <Message v-if="employeeIdCardForm.errors.enabled" severity="error" :closable="false" class="mt-3">
+                        {{ employeeIdCardForm.errors.enabled }}
+                    </Message>
                 </template>
             </Card>
                     </section>
