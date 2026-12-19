@@ -86,6 +86,39 @@ body {
     font-size: inherit;
 }
 
+.payroll-schedule-select .p-togglebutton {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 0.72rem;
+    line-height: 1rem;
+}
+
+.payroll-schedule-select .p-togglebutton-content {
+    padding: 0.3rem 0.4rem;
+}
+
+.payroll-schedule-select .p-togglebutton-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.payroll-schedule-note .p-message-content {
+    gap: 0.4rem;
+    padding: 0.5rem 0.625rem;
+}
+
+.payroll-schedule-note .p-message-text {
+    font-size: 0.75rem;
+    line-height: 1.1rem;
+}
+
+.payroll-schedule-note .p-message-icon {
+    width: 0.875rem;
+    height: 0.875rem;
+    font-size: 0.875rem;
+}
+
 .p-inputtext,
 .p-select-label,
 .p-inputnumber-input,
