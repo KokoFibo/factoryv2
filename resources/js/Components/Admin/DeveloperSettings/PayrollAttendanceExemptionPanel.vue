@@ -180,7 +180,7 @@ function periodLabel(exemption) {
             </label>
             <div class="flex justify-end gap-2">
                 <Button type="button" label="Batal" severity="secondary" text @click="dialogVisible = false" />
-                <Button type="submit" :label="editing ? 'Simpan perubahan' : 'Simpan exemption'" icon="pi pi-check" severity="danger" :loading="form.processing" />
+                <Button type="submit" :label="editing ? 'Simpan perubahan' : 'Simpan exemption'" icon="pi pi-check" severity="primary" :loading="form.processing" />
             </div>
         </form>
     </Dialog>

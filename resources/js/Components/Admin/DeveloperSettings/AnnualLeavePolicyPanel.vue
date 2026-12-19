@@ -139,7 +139,7 @@ function removePolicy(policy) {
             </FormField>
             <div class="flex justify-end gap-2">
                 <Button type="button" label="Batal" severity="secondary" text @click="policyDialogVisible = false" />
-                <Button type="submit" label="Simpan" icon="pi pi-check" severity="danger" :loading="policyForm.processing" />
+                <Button type="submit" label="Simpan" icon="pi pi-check" severity="primary" :loading="policyForm.processing" />
             </div>
         </form>
     </Dialog>

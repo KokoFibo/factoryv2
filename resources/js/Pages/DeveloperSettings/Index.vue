@@ -12,6 +12,7 @@ import AnnualLeavePolicyPanel from "@/Components/Admin/DeveloperSettings/AnnualL
 import AttendanceCleanupPanel from "@/Components/Admin/DeveloperSettings/AttendanceCleanupPanel.vue";
 import BlacklistRecoveryPanel from "@/Components/Admin/DeveloperSettings/BlacklistRecoveryPanel.vue";
 import CalendarOverridePanel from "@/Components/Admin/DeveloperSettings/CalendarOverridePanel.vue";
+import DeveloperSettingsNavigation from "@/Components/Admin/DeveloperSettings/DeveloperSettingsNavigation.vue";
 import EmployeeDocumentCopyPanel from "@/Components/Admin/DeveloperSettings/EmployeeDocumentCopyPanel.vue";
 import LegacySalaryHistoryPanel from "@/Components/Admin/DeveloperSettings/LegacySalaryHistoryPanel.vue";
 import LeaveApproverReassignmentPanel from "@/Components/Admin/DeveloperSettings/LeaveApproverReassignmentPanel.vue";
@@ -58,6 +59,7 @@ const props = defineProps({
 
 const confirm = useConfirm();
 const section = ref(props.initialSection);
+const mobileNavigationOpen = ref(false);
 const search = ref(props.filters.search);
 const perPage = ref(props.filters.perPage);
 const searchTimer = ref(null);
@@ -103,28 +105,65 @@ const resourceVisuals = {
     "job-grades": { label: "Job Grade", caption: "Level jabatan", icon: "pi pi-layers" },
 };
 
-const navigationItems = computed(() => [
-    { value: "server-health", section: "server-health", label: "Server Health", caption: "SSE on-demand", icon: "pi pi-server" },
-    { value: "blacklist-recovery", section: "blacklist-recovery", label: "Pemulihan Blacklist", caption: "Buat ulang akun Presensi", icon: "pi pi-refresh" },
-    { value: "employee-document-copy", section: "employee-document-copy", label: "Copy Dokumen Karyawan", caption: "SOURCE → TENANT", icon: "pi pi-copy" },
-    { value: "payroll-adjustment-import", section: "payroll-adjustment-import", label: "Import Bonus & Potongan", caption: "bonuspotongans source", icon: "pi pi-database" },
-    { value: "legacy-salary-history", section: "legacy-salary-history", label: "Riwayat Gaji Lama", caption: "payrolls source", icon: "pi pi-history" },
-    { value: "leave-settings", section: "leave-settings", label: "Pengaturan Cuti", caption: "Fitur, kebijakan & atasan", icon: "pi pi-calendar" },
-    { value: "import", section: "import", label: "Copy Karyawan", caption: "Mapping & migrasi", icon: "pi pi-cloud-download" },
-    { value: "calendar-overrides", section: "calendar-overrides", label: "Pengecualian Kalender", caption: "Libur per company", icon: "pi pi-calendar-clock" },
-    { value: "regular-work-schedules", section: "regular-work-schedules", label: "Jadwal Reguler", caption: "Jam kerja berlaku tetap", icon: "pi pi-calendar-clock" },
-    { value: "work-schedules", section: "work-schedules", label: "Jadwal Ramadan", caption: "Periode khusus", icon: "pi pi-clock" },
-    { value: "attendance-bulk", section: "attendance-bulk", label: "Koreksi Presensi", caption: "Bulk punch & kalkulasi", icon: "pi pi-pencil" },
-    { value: "attendance-exemptions", section: "attendance-exemptions", label: "Karyawan Tanpa Presensi", caption: "Payroll penuh tanpa punch", icon: "pi pi-user-minus" },
-    { value: "attendance-cleanup", section: "attendance-cleanup", label: "Bersihkan Presensi", caption: "Hapus rekap per bulan", icon: "pi pi-trash" },
-    ...props.resources.map((item) => ({
-        value: item.value,
-        section: "master",
-        label: resourceVisuals[item.value]?.label ?? item.label,
-        caption: resourceVisuals[item.value]?.caption ?? "Master data",
-        icon: resourceVisuals[item.value]?.icon ?? "pi pi-database",
-    })),
-]);
+const masterResourceItems = computed(() => props.resources.map((item) => ({
+    value: item.value,
+    label: resourceVisuals[item.value]?.label ?? item.label,
+    caption: resourceVisuals[item.value]?.caption ?? "Master data",
+    icon: resourceVisuals[item.value]?.icon ?? "pi pi-database",
+})));
+
+const navigationGroups = [
+    {
+        label: "Sistem",
+        items: [
+            { key: "server-health", section: "server-health", label: "Server Health", caption: "Monitoring layanan", icon: "pi pi-server" },
+            { key: "application-settings", section: "application-settings", label: "Pengaturan Aplikasi", caption: "Organisasi & aturan utama", icon: "pi pi-sliders-h" },
+        ],
+    },
+    {
+        label: "Data Referensi",
+        items: [
+            { key: "master", section: "master", label: "Master Data", caption: "Referensi aplikasi", icon: "pi pi-database" },
+        ],
+    },
+    {
+        label: "Karyawan & Rekrutmen",
+        items: [
+            { key: "import", section: "import", label: "Copy Karyawan", caption: "Mapping & migrasi", icon: "pi pi-cloud-download" },
+            { key: "employee-document-copy", section: "employee-document-copy", label: "Copy Dokumen Karyawan", caption: "SOURCE → TENANT", icon: "pi pi-copy" },
+            { key: "blacklist-recovery", section: "blacklist-recovery", label: "Pemulihan Blacklist", caption: "Buat ulang akun Presensi", icon: "pi pi-refresh" },
+        ],
+    },
+    {
+        label: "Payroll",
+        items: [
+            { key: "payroll-adjustment-import", section: "payroll-adjustment-import", label: "Import Bonus & Potongan", caption: "Transaksi dari source", icon: "pi pi-database" },
+            { key: "legacy-salary-history", section: "legacy-salary-history", label: "Riwayat Gaji Lama", caption: "Data payrolls source", icon: "pi pi-history" },
+        ],
+    },
+    {
+        label: "Presensi",
+        items: [
+            { key: "attendance-bulk", section: "attendance-bulk", label: "Koreksi Presensi", caption: "Bulk punch & kalkulasi", icon: "pi pi-pencil" },
+            { key: "attendance-exemptions", section: "attendance-exemptions", label: "Tanpa Presensi", caption: "Payroll penuh tanpa punch", icon: "pi pi-user-minus" },
+            { key: "attendance-cleanup", section: "attendance-cleanup", label: "Bersihkan Presensi", caption: "Hapus rekap per bulan", icon: "pi pi-trash" },
+        ],
+    },
+    {
+        label: "Jadwal Kerja",
+        items: [
+            { key: "calendar-overrides", section: "calendar-overrides", label: "Pengecualian Kalender", caption: "Libur per company", icon: "pi pi-calendar-clock" },
+            { key: "regular-work-schedules", section: "regular-work-schedules", label: "Jadwal Reguler", caption: "Jam kerja tetap", icon: "pi pi-calendar" },
+            { key: "work-schedules", section: "work-schedules", label: "Jadwal Ramadan", caption: "Periode khusus", icon: "pi pi-clock" },
+        ],
+    },
+    {
+        label: "Cuti",
+        items: [
+            { key: "leave-settings", section: "leave-settings", label: "Pengaturan Cuti", caption: "Kebijakan & atasan", icon: "pi pi-calendar-plus" },
+        ],
+    },
+];
 
 const emptyValues = () => Object.fromEntries(
     props.config.fields.map((field) => [field.name, ""]),
@@ -168,27 +207,21 @@ function onSearch() {
 }
 
 function selectSection(item) {
-    if (item.section !== "master") {
-        section.value = item.section;
+    mobileNavigationOpen.value = false;
+    section.value = item.section;
+}
 
-        return;
-    }
-
+function selectMasterResource(resourceValue) {
     section.value = "master";
+    mobileNavigationOpen.value = false;
 
-    if (item.value !== props.resource) {
+    if (resourceValue !== props.resource) {
         search.value = "";
         router.get(route("admin.developer-settings.index"), {
-            resource: item.value,
+            resource: resourceValue,
             perPage: perPage.value,
         });
     }
-}
-
-function isActiveNavigationItem(item) {
-    return item.section === "master"
-        ? section.value === "master" && item.value === props.resource
-        : section.value === item.section;
 }
 
 function saveSalaryLimit() {
@@ -362,41 +395,62 @@ function copyMasterData() {
                 </template>
             </PageHeader>
 
-            <section class="relative overflow-hidden rounded-[1.75rem] bg-slate-950 px-6 py-7 text-white shadow-xl shadow-slate-950/10 dark:border dark:border-slate-800">
-                <div class="pointer-events-none absolute -right-24 -top-32 h-80 w-80 rounded-full bg-brand-600/30 blur-3xl" />
-                <div class="pointer-events-none absolute -bottom-40 left-1/3 h-72 w-72 rounded-full bg-sky-500/10 blur-3xl" />
-                <div class="relative grid gap-6 lg:grid-cols-[1.3fr_0.7fr] lg:items-end">
-                    <div>
-                        <Tag severity="secondary" class="border border-white/10 bg-white/10 text-slate-200">
-                            <i class="pi pi-code mr-2" />
-                            Internal tools
-                        </Tag>
-                        <h2 class="mt-5 max-w-3xl text-2xl font-bold tracking-[-0.03em] sm:text-3xl">
-                            Migrasi data dan referensi aplikasi dalam satu workspace.
-                        </h2>
-                        <p class="mt-3 max-w-2xl text-sm leading-6 text-slate-300">
-                            Preview struktur database sebelum copy, sinkronkan referensi master, lalu kelola data inti payroll.
-                        </p>
-                    </div>
-                    <div class="grid grid-cols-2 gap-3">
-                        <div class="rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur">
-                            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Source</p>
-                            <p class="mt-2 font-mono text-sm font-semibold text-white">{{ props.sourceDatabase || "Not configured" }}</p>
-                            <p class="mt-1 text-xs text-slate-400">Read-only preview</p>
+            <div class="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start">
+                <div class="lg:hidden">
+                    <Button
+                        type="button"
+                        :label="mobileNavigationOpen ? 'Tutup Menu Developer' : 'Menu Developer'"
+                        :icon="mobileNavigationOpen ? 'pi pi-chevron-up' : 'pi pi-bars'"
+                        severity="secondary"
+                        outlined
+                        class="w-full justify-between"
+                        :aria-expanded="mobileNavigationOpen"
+                        aria-controls="mobile-developer-navigation"
+                        @click="mobileNavigationOpen = !mobileNavigationOpen"
+                    />
+                    <Transition
+                        enter-active-class="transition duration-150 ease-out"
+                        enter-from-class="-translate-y-1 opacity-0"
+                        enter-to-class="translate-y-0 opacity-100"
+                        leave-active-class="transition duration-100 ease-in"
+                        leave-from-class="translate-y-0 opacity-100"
+                        leave-to-class="-translate-y-1 opacity-0"
+                    >
+                        <div
+                            v-if="mobileNavigationOpen"
+                            id="mobile-developer-navigation"
+                            class="mt-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/30"
+                        >
+                            <DeveloperSettingsNavigation
+                                :groups="navigationGroups"
+                                :active-section="section"
+                                :source-database="sourceDatabase"
+                                :counts="counts"
+                                @select="selectSection"
+                            />
                         </div>
-                        <div class="rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur">
-                            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Target</p>
-                            <p class="mt-2 font-mono text-sm font-semibold text-white">MySQL</p>
-                            <p class="mt-1 text-xs text-slate-400">Transactional copy</p>
-                        </div>
-                    </div>
+                    </Transition>
                 </div>
-            </section>
 
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <StatCard label="Employees" :value="counts.employees.toLocaleString('id-ID')" description="Total data target" icon="pi pi-users" tone="brand" />
-                <StatCard label="Active Employees" :value="counts.activeEmployees.toLocaleString('id-ID')" description="PKWT dan PKWTT" icon="pi pi-check-circle" tone="emerald" />
-            </div>
+                <aside class="hidden lg:sticky lg:top-4 lg:block lg:self-start">
+                    <DeveloperSettingsNavigation
+                        :groups="navigationGroups"
+                        :active-section="section"
+                        :source-database="sourceDatabase"
+                        :counts="counts"
+                        class="lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:pr-1"
+                        @select="selectSection"
+                    />
+                </aside>
+
+                <div class="min-w-0 space-y-6">
+                    <section v-show="section === 'application-settings'" class="space-y-4">
+                        <div class="px-1">
+                            <h2 class="text-lg font-bold tracking-tight text-slate-950 dark:text-white">Pengaturan Aplikasi</h2>
+                            <p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
+                                Parameter organisasi, payroll, dan aturan utama yang dipakai langsung oleh aplikasi.
+                            </p>
+                        </div>
 
             <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
                 <template #title>
@@ -436,7 +490,7 @@ function copyMasterData() {
                             />
                         </FormField>
                         <div class="lg:col-span-3 flex justify-end">
-                            <Button type="submit" label="Simpan parameter" icon="pi pi-check" severity="danger" :loading="applicationSettingsForm.processing" />
+                            <Button type="submit" label="Simpan parameter" icon="pi pi-check" severity="primary" :loading="applicationSettingsForm.processing" />
                         </div>
                     </form>
                 </template>
@@ -462,63 +516,8 @@ function copyMasterData() {
                                 class="w-full"
                             />
                         </FormField>
-                        <Button type="submit" label="Simpan ketentuan punch" icon="pi pi-check" severity="danger" :loading="requiredPunchCountForm.processing" />
+                        <Button type="submit" label="Simpan ketentuan punch" icon="pi pi-check" severity="primary" :loading="requiredPunchCountForm.processing" />
                     </form>
-                </template>
-            </Card>
-
-            <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
-                <template #title>
-                    <div class="flex flex-col gap-4 px-1 lg:flex-row lg:items-center lg:justify-between">
-                        <div>
-                            <h2 class="text-base font-bold text-slate-950 dark:text-white">Ganti master data referensi</h2>
-                            <p class="mt-1 max-w-3xl text-xs font-normal leading-5 text-slate-500 dark:text-slate-400">
-                                Ganti seluruh Company, Directorate, Department, Jabatan, dan Job Grade di database target dengan data terbaru dari <span class="font-mono">{{ props.sourceDatabase || "configured source" }}</span>. Data lama dihapus lebih dahulu dalam transaksi yang sama.
-                            </p>
-                        </div>
-                        <Button
-                            label="Ganti 5 tabel"
-                            icon="pi pi-copy"
-                            severity="danger"
-                            :loading="copyingMasterData"
-                            @click="copyMasterData"
-                        />
-                    </div>
-                </template>
-                <template #content>
-                    <div class="flex flex-wrap gap-2">
-                        <Tag severity="secondary"><i class="pi pi-building mr-1.5" />Company</Tag>
-                        <Tag severity="secondary"><i class="pi pi-sitemap mr-1.5" />Directorate</Tag>
-                        <Tag severity="secondary"><i class="pi pi-building mr-1.5" />Department</Tag>
-                        <Tag severity="secondary"><i class="pi pi-briefcase mr-1.5" />Jabatan</Tag>
-                        <Tag severity="secondary"><i class="pi pi-layers mr-1.5" />Job Grade</Tag>
-                    </div>
-
-                    <ProgressBar v-if="copyingMasterData" mode="indeterminate" class="mt-4" />
-
-                    <div v-if="masterCopyResult" class="mt-5 overflow-hidden rounded-xl border border-emerald-200 dark:border-emerald-500/20">
-                        <DataTable :value="masterCopyResult.statistics" size="small" scrollable>
-                            <Column field="label" header="Tabel" style="min-width: 140px" />
-                            <Column field="deleted_rows" header="Dihapus" style="min-width: 90px">
-                                <template #body="{ data }">{{ Number(data.deleted_rows ?? 0).toLocaleString("id-ID") }}</template>
-                            </Column>
-                            <Column field="source_rows" header="Source" style="min-width: 90px">
-                                <template #body="{ data }">{{ data.source_rows.toLocaleString("id-ID") }}</template>
-                            </Column>
-                            <Column field="created_rows" header="Baru" style="min-width: 80px">
-                                <template #body="{ data }"><span class="font-semibold text-emerald-700 dark:text-emerald-300">{{ data.created_rows.toLocaleString("id-ID") }}</span></template>
-                            </Column>
-                            <Column field="updated_rows" header="Diperbarui" style="min-width: 105px">
-                                <template #body="{ data }">{{ data.updated_rows.toLocaleString("id-ID") }}</template>
-                            </Column>
-                            <Column field="skipped_rows" header="Dilewati" style="min-width: 90px">
-                                <template #body="{ data }">{{ data.skipped_rows.toLocaleString("id-ID") }}</template>
-                            </Column>
-                            <Column field="target_rows" header="Target" style="min-width: 90px">
-                                <template #body="{ data }">{{ data.target_rows.toLocaleString("id-ID") }}</template>
-                            </Column>
-                        </DataTable>
-                    </div>
                 </template>
             </Card>
 
@@ -544,7 +543,7 @@ function copyMasterData() {
                                 input-class="w-full"
                             />
                         </FormField>
-                        <Button type="submit" label="Simpan batas" icon="pi pi-check" severity="danger" :loading="salaryLimitForm.processing" />
+                        <Button type="submit" label="Simpan batas" icon="pi pi-check" severity="primary" :loading="salaryLimitForm.processing" />
                     </form>
                 </template>
             </Card>
@@ -569,30 +568,11 @@ function copyMasterData() {
                                 input-class="w-full"
                             />
                         </FormField>
-                        <Button type="submit" label="Simpan toleransi" icon="pi pi-check" severity="danger" :loading="attendanceToleranceForm.processing" />
+                        <Button type="submit" label="Simpan toleransi" icon="pi pi-check" severity="primary" :loading="attendanceToleranceForm.processing" />
                     </form>
                 </template>
             </Card>
-
-            <nav class="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200/80 bg-white p-2 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:grid-cols-3 xl:grid-cols-8" aria-label="Navigasi Developer Settings">
-                <Button
-                    v-for="item in navigationItems"
-                    :key="item.value"
-                    type="button"
-                    :severity="isActiveNavigationItem(item) ? 'primary' : 'secondary'"
-                    :text="!isActiveNavigationItem(item)"
-                    class="h-auto justify-start rounded-xl px-3 py-3 text-left"
-                    @click="selectSection(item)"
-                >
-                    <span class="flex min-w-0 items-start gap-2.5">
-                        <i :class="item.icon" class="mt-0.5" />
-                        <span class="min-w-0">
-                            <span class="block truncate text-[13px] font-semibold">{{ item.label }}</span>
-                            <span class="mt-0.5 block truncate text-[11px] font-normal opacity-70">{{ item.caption }}</span>
-                        </span>
-                    </span>
-                </Button>
-            </nav>
+                    </section>
 
             <section v-if="section === 'server-health'" class="space-y-4">
                 <ServerHealthMonitor />
@@ -679,7 +659,7 @@ function copyMasterData() {
                                 />
                             </FormField>
                             <div class="flex justify-end lg:col-span-2">
-                                <Button type="submit" label="Simpan kebijakan" icon="pi pi-check" severity="danger" :loading="leavePolicyForm.processing" />
+                                <Button type="submit" label="Simpan kebijakan" icon="pi pi-check" severity="primary" :loading="leavePolicyForm.processing" />
                             </div>
                         </form>
                     </template>
@@ -791,6 +771,40 @@ function copyMasterData() {
             </section>
 
             <section v-show="section === 'master'" class="space-y-4">
+                <div class="rounded-2xl border border-slate-200/80 bg-white p-2 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                    <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" role="tablist" aria-label="Jenis master data">
+                        <button
+                            v-for="item in masterResourceItems"
+                            :key="item.value"
+                            type="button"
+                            role="tab"
+                            :aria-selected="props.resource === item.value"
+                            :class="[
+                                'flex min-w-0 items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50',
+                                props.resource === item.value
+                                    ? 'border-brand-500 bg-brand-50 text-brand-800 shadow-sm dark:border-brand-400/60 dark:bg-brand-500/10 dark:text-brand-200'
+                                    : 'border-transparent text-slate-700 hover:border-slate-200 hover:bg-slate-50 dark:text-slate-200 dark:hover:border-slate-800 dark:hover:bg-slate-950/40',
+                            ]"
+                            @click="selectMasterResource(item.value)"
+                        >
+                            <span
+                                :class="[
+                                    'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                                    props.resource === item.value
+                                        ? 'bg-brand-100 text-brand-700 dark:bg-brand-500/20 dark:text-brand-200'
+                                        : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300',
+                                ]"
+                            >
+                                <i :class="item.icon" class="text-xs" />
+                            </span>
+                            <span class="min-w-0">
+                                <span class="block truncate text-xs font-bold">{{ item.label }}</span>
+                                <span class="mt-0.5 block truncate text-[11px] opacity-65">{{ item.caption }}</span>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
                 <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
                     <template #title>
                         <div class="flex flex-col gap-3 px-1 sm:flex-row sm:items-end sm:justify-between">
@@ -849,6 +863,61 @@ function copyMasterData() {
                                 </template>
                             </Column>
                         </DataTable>
+                    </template>
+                </Card>
+
+                <Card class="border border-rose-200/80 bg-white dark:border-rose-500/20 dark:bg-slate-900">
+                    <template #title>
+                        <div class="flex flex-col gap-4 px-1 lg:flex-row lg:items-center lg:justify-between">
+                            <div>
+                                <h2 class="text-base font-bold text-slate-950 dark:text-white">Sinkronisasi master data referensi</h2>
+                                <p class="mt-1 max-w-3xl text-xs font-normal leading-5 text-slate-500 dark:text-slate-400">
+                                    Ganti seluruh Company, Directorate, Department, Jabatan, dan Job Grade di database target dengan data terbaru dari <span class="font-mono">{{ props.sourceDatabase || "configured source" }}</span>. Data lama dihapus lebih dahulu dalam transaksi yang sama.
+                                </p>
+                            </div>
+                            <Button
+                                label="Ganti 5 tabel"
+                                icon="pi pi-copy"
+                                severity="danger"
+                                :loading="copyingMasterData"
+                                @click="copyMasterData"
+                            />
+                        </div>
+                    </template>
+                    <template #content>
+                        <div class="flex flex-wrap gap-2">
+                            <Tag severity="secondary"><i class="pi pi-building mr-1.5" />Company</Tag>
+                            <Tag severity="secondary"><i class="pi pi-sitemap mr-1.5" />Directorate</Tag>
+                            <Tag severity="secondary"><i class="pi pi-building mr-1.5" />Department</Tag>
+                            <Tag severity="secondary"><i class="pi pi-briefcase mr-1.5" />Jabatan</Tag>
+                            <Tag severity="secondary"><i class="pi pi-layers mr-1.5" />Job Grade</Tag>
+                        </div>
+
+                        <ProgressBar v-if="copyingMasterData" mode="indeterminate" class="mt-4" />
+
+                        <div v-if="masterCopyResult" class="mt-5 overflow-hidden rounded-xl border border-emerald-200 dark:border-emerald-500/20">
+                            <DataTable :value="masterCopyResult.statistics" size="small" scrollable>
+                                <Column field="label" header="Tabel" style="min-width: 140px" />
+                                <Column field="deleted_rows" header="Dihapus" style="min-width: 90px">
+                                    <template #body="{ data }">{{ Number(data.deleted_rows ?? 0).toLocaleString("id-ID") }}</template>
+                                </Column>
+                                <Column field="source_rows" header="Source" style="min-width: 90px">
+                                    <template #body="{ data }">{{ data.source_rows.toLocaleString("id-ID") }}</template>
+                                </Column>
+                                <Column field="created_rows" header="Baru" style="min-width: 80px">
+                                    <template #body="{ data }"><span class="font-semibold text-emerald-700 dark:text-emerald-300">{{ data.created_rows.toLocaleString("id-ID") }}</span></template>
+                                </Column>
+                                <Column field="updated_rows" header="Diperbarui" style="min-width: 105px">
+                                    <template #body="{ data }">{{ data.updated_rows.toLocaleString("id-ID") }}</template>
+                                </Column>
+                                <Column field="skipped_rows" header="Dilewati" style="min-width: 90px">
+                                    <template #body="{ data }">{{ data.skipped_rows.toLocaleString("id-ID") }}</template>
+                                </Column>
+                                <Column field="target_rows" header="Target" style="min-width: 90px">
+                                    <template #body="{ data }">{{ data.target_rows.toLocaleString("id-ID") }}</template>
+                                </Column>
+                            </DataTable>
+                        </div>
                     </template>
                 </Card>
             </section>
@@ -960,6 +1029,8 @@ function copyMasterData() {
                     </template>
                 </Card>
             </section>
+                </div>
+            </div>
         </div>
 
         <Dialog v-model:visible="dialogVisible" :header="editingRecord ? `Edit ${config.singular}` : `Tambah ${config.singular}`" modal class="w-full max-w-lg">
