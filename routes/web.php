@@ -128,6 +128,8 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         ->whereUuid('karyawan')
         ->name('employees.show');
     Route::get('/employees/{karyawan}/edit', [EmployeeController::class, 'edit'])->name('employees.edit');
+    Route::get('/employees/{karyawan}/id-card', [EmployeeController::class, 'printIdCard'])
+        ->name('employees.id-card.print');
     Route::put('/employees/{karyawan}', [EmployeeController::class, 'update'])->name('employees.update');
     Route::post('/employees/{karyawan}/reinstate', [EmployeeController::class, 'reinstate'])
         ->name('employees.reinstate');
@@ -318,6 +320,8 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
             ->name('developer-settings.attendance-required-punch-count.update');
         Route::put('/developer-settings/application-settings', [DeveloperSettingsController::class, 'updateApplicationSettings'])
             ->name('developer-settings.application-settings.update');
+        Route::put('/developer-settings/employee-id-card', [DeveloperSettingsController::class, 'updateEmployeeIdCardSettings'])
+            ->name('developer-settings.employee-id-card.update');
         Route::put('/developer-settings/leave-policy', [DeveloperSettingsController::class, 'updateLeavePolicy'])
             ->name('developer-settings.leave-policy.update');
         Route::put('/developer-settings/bulk-leave-assignment', [DeveloperSettingsController::class, 'updateBulkLeaveAssignment'])
