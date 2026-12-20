@@ -11,7 +11,6 @@ class ApplicantAcceptanceEvent extends Model
         'operation_id',
         'applicant_id',
         'applicant_label',
-        'previous_status',
         'employee_id',
         'employee_nip',
         'presensi_user_id',
@@ -23,9 +22,6 @@ class ApplicantAcceptanceEvent extends Model
         'integration_error',
         'accepted_by',
         'accepted_at',
-        'undo_deadline_at',
-        'undone_at',
-        'undone_by',
     ];
 
     protected function casts(): array
@@ -36,8 +32,6 @@ class ApplicantAcceptanceEvent extends Model
             'copied_file_paths' => 'array',
             'integration_response' => 'array',
             'accepted_at' => 'datetime',
-            'undo_deadline_at' => 'datetime',
-            'undone_at' => 'datetime',
         ];
     }
 
@@ -46,8 +40,4 @@ class ApplicantAcceptanceEvent extends Model
         return $this->belongsTo(User::class, 'accepted_by');
     }
 
-    public function undoneBy(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'undone_by');
-    }
 }

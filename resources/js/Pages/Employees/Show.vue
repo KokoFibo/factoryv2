@@ -123,7 +123,7 @@ function dismissReinstateFeedback() {
             >
                 <div>
                     <p class="font-semibold">{{ reinstateDisplay.title }}</p>
-                    <p class="mt-1 text-sm">{{ reinstateDisplay.message }}</p>
+                    <p class="mt-1 text-xs">{{ reinstateDisplay.message }}</p>
                 </div>
             </Message>
 
@@ -292,6 +292,7 @@ function dismissReinstateFeedback() {
                 <Message
                     v-if="reinstateForm.errors.reinstate"
                     severity="error"
+                    size="small"
                     :closable="false"
                     class="sm:col-span-2"
                 >

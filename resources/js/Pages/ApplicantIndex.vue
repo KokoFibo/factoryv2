@@ -144,22 +144,6 @@ function deleteApplicant(applicant) {
     });
 }
 
-function undoAcceptance(applicant) {
-    confirm.require({
-        message: `Penerimaan ${applicant.nama} akan dibatalkan. Karyawan dan akun Presensi hasil acceptance akan dihapus, lalu status applicant dikembalikan ke status sebelumnya.`,
-        header: "Batalkan penerimaan?",
-        icon: "pi pi-undo",
-        rejectLabel: "Tidak",
-        acceptLabel: "Undo Penerimaan",
-        rejectClass: "p-button-secondary p-button-outlined",
-        acceptClass: "p-button-warning",
-        accept: () => {
-            router.post(route("admin.applicants.undo-acceptance", applicant.id), {}, {
-                preserveScroll: true,
-            });
-        },
-    });
-}
 </script>
 
 <template>
@@ -249,7 +233,6 @@ function undoAcceptance(applicant) {
                                 <div class="flex items-center justify-end gap-1">
                                     <Link :href="route('admin.applicants.show', data.id)"><Button icon="pi pi-eye" text rounded severity="secondary" aria-label="Lihat detail applicant" /></Link>
                                     <Button v-if="data.status !== 'accepted'" icon="pi pi-pencil" text rounded severity="warn" aria-label="Edit status applicant" @click="openStatusDialog(data)" />
-                                    <Button v-if="data.undo_acceptance" icon="pi pi-undo" text rounded severity="warn" aria-label="Undo penerimaan applicant" @click="undoAcceptance(data)" />
                                     <Button v-if="canDelete" icon="pi pi-trash" text rounded severity="danger" aria-label="Hapus applicant" @click="deleteApplicant(data)" />
                                 </div>
                             </template>
@@ -268,8 +251,8 @@ function undoAcceptance(applicant) {
                 <FormField label="Status rekrutmen" required>
                     <Select v-model="selectedStatus" :options="statuses" option-label="label" option-value="value" class="w-full" @change="statusError = ''" />
                 </FormField>
-                <Message v-if="selectedStatus === 'accepted'" severity="success" :closable="false">Status diterima akan membuat karyawan, menyalin gambar, membuat akun Presensi, dan mengirim password sementara. Undo tersedia selama 6 jam.</Message>
-                <Message v-if="statusError" severity="error" :closable="false">{{ statusError }}</Message>
+                <Message v-if="selectedStatus === 'accepted'" severity="success" size="small" :closable="false">Status diterima akan membuat karyawan, menyalin gambar, membuat akun Presensi, dan mengirim password sementara.</Message>
+                <Message v-if="statusError" severity="error" size="small" :closable="false">{{ statusError }}</Message>
                 <div class="flex justify-end gap-2">
                     <Button label="Batal" severity="secondary" text @click="statusDialog = false" />
                     <Button label="Simpan Status" icon="pi pi-check" :loading="statusSaving" @click="saveStatus" />

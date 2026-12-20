@@ -7,7 +7,6 @@ use App\Http\Controllers\Controller;
 use App\Models\ApplicantAcceptanceEvent;
 use App\Models\ApplicantData;
 use App\Models\Karyawan;
-use App\Support\Payroll\ApplicantAcceptanceService;
 use App\Support\Payroll\ApplicantFileStorage;
 use App\Support\Payroll\ApplicantLifecycleService;
 use App\Support\TenantContext;
@@ -34,7 +33,6 @@ class ApplicantController extends Controller
     public function __construct(
         private readonly TenantContext $tenant,
         private readonly ApplicantFileStorage $files,
-        private readonly ApplicantAcceptanceService $acceptance,
     ) {}
 
     public function index(Request $request): Response
@@ -83,19 +81,7 @@ class ApplicantController extends Controller
             ->orderByDesc('id')
             ->paginate($filters['perPage'])
             ->withQueryString();
-        $undoEvents = ApplicantAcceptanceEvent::query()
-            ->whereIn('applicant_id', $applicants->pluck('id'))
-            ->where('integration_status', 'completed')
-            ->whereNull('undone_at')
-            ->where('undo_deadline_at', '>=', now())
-            ->latest('accepted_at')
-            ->get()
-            ->unique('applicant_id')
-            ->keyBy('applicant_id');
-
-        $applicants->through(function (ApplicantData $applicant) use ($undoEvents): array {
-            $undoEvent = $undoEvents->get($applicant->id);
-
+        $applicants->through(function (ApplicantData $applicant): array {
             return [
                 'id' => $applicant->id,
                 'applicant_id' => $applicant->applicant_id,
@@ -110,10 +96,6 @@ class ApplicantController extends Controller
                 'status_severity' => ($applicant->recruitment_status ?? ApplicantStatus::Applied)->severity(),
                 'files_count' => $applicant->files_count,
                 'created_at' => $applicant->created_at?->format('Y-m-d H:i'),
-                'undo_acceptance' => $undoEvent ? [
-                    'event_id' => $undoEvent->id,
-                    'deadline' => $undoEvent->undo_deadline_at?->toIso8601String(),
-                ] : null,
             ];
         });
 
@@ -142,7 +124,7 @@ class ApplicantController extends Controller
             ->where('applicant_id', $applicant->id)
             ->latest('accepted_at')
             ->first();
-        $undoAcceptance = $this->acceptance->latestUndoable($applicant);
+        $tenantCode = (string) $applicant->company?->code;
 
         return Inertia::render('ApplicantShow', [
             'applicant' => [
@@ -165,7 +147,7 @@ class ApplicantController extends Controller
                     'type' => $file->type,
                     'type_label' => $this->documentLabel($file->type),
                     'original_name' => $file->originalName,
-                    'url' => $this->files->sourceUrl($file),
+                    'url' => $this->files->sourceUrl($file, $tenantCode),
                 ])->values(),
             ],
             'statuses' => ApplicantStatus::options(),
@@ -173,12 +155,7 @@ class ApplicantController extends Controller
                 'employee_nip' => $latestAcceptance->employee_nip,
                 'presensi_user_id' => $latestAcceptance->presensi_user_id,
                 'accepted_at' => $latestAcceptance->accepted_at?->toIso8601String(),
-                'undo_deadline_at' => $latestAcceptance->undo_deadline_at?->toIso8601String(),
-                'undone_at' => $latestAcceptance->undone_at?->toIso8601String(),
                 'integration_status' => $latestAcceptance->integration_status,
-            ] : null,
-            'undoAcceptance' => $undoAcceptance ? [
-                'deadline' => $undoAcceptance->undo_deadline_at?->toIso8601String(),
             ] : null,
         ]);
     }
@@ -196,39 +173,13 @@ class ApplicantController extends Controller
         ]);
         $status = ApplicantStatus::from($validated['status']);
         $result = $lifecycle->updateStatus($applicant, $status, $request->user());
-        $acceptance = $result instanceof Karyawan
-            ? ApplicantAcceptanceEvent::query()
-                ->where('applicant_id', $applicant->id)
-                ->latest('accepted_at')
-                ->first()
-            : null;
-
         return back()->with('toast', [
             'type' => 'success',
             'title' => 'Status applicant diperbarui',
             'message' => $result instanceof Karyawan
                 ? "{$applicant->nama} diterima sebagai karyawan NIP {$result->nip}. "
-                    ."Akun Presensi {$result->email} siap digunakan. Undo tersedia sampai "
-                    .$acceptance?->undo_deadline_at?->format('d-m-Y H:i').'.'
+                    ."Akun Presensi {$result->email} siap digunakan."
                 : "Status {$applicant->nama} sekarang {$status->label()}.",
-        ]);
-    }
-
-    public function undoAcceptance(
-        Request $request,
-        ApplicantData $applicant,
-    ): RedirectResponse {
-        Gate::authorize('manage-payroll');
-        $this->ensureApplicantIsInCompany($applicant);
-
-        $event = $this->acceptance->undo($applicant, $request->user());
-
-        return back()->with('toast', [
-            'type' => 'success',
-            'title' => 'Penerimaan applicant dibatalkan',
-            'message' => "{$applicant->nama} dikembalikan ke status "
-                .ApplicantStatus::from($event->previous_status)->label()
-                .'. Data yang dibuat pada proses acceptance sudah dibersihkan.',
         ]);
     }
 

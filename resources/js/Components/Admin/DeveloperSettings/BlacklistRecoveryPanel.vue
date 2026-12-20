@@ -191,7 +191,7 @@ function submitRecovery() {
                 />
             </FormField>
 
-            <Message v-if="form.errors.recovery" severity="error" :closable="false">
+            <Message v-if="form.errors.recovery" severity="error" size="small" :closable="false">
                 {{ form.errors.recovery }}
             </Message>
 

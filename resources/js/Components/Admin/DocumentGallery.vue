@@ -358,7 +358,7 @@ onBeforeUnmount(() => {
                                 </div>
                                 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ group.hint }}</p>
                             </div>
-                            <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            <span class="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold leading-4 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                                 {{ group.files.length }}/{{ group.max_files }} file
                             </span>
                         </div>
