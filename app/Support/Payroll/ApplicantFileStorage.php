@@ -13,14 +13,24 @@ use RuntimeException;
 
 class ApplicantFileStorage
 {
-    public function sourceUrl(ApplicantFile $file): ?string
+    /** @var array<string, string> */
+    private const BUCKET_NAMES = [
+        'officev2' => 'officeyfv2',
+    ];
+
+    /** @var array<string, Filesystem> */
+    private array $sourceDisks = [];
+
+    public function sourceUrl(ApplicantFile $file, string $tenantCode): ?string
     {
         try {
+            $disk = $this->sourceDisk($tenantCode);
+
             if (config('filesystems.disks.applicant_s3.visibility', 'private') === 'private') {
-                return $this->sourceDisk()->temporaryUrl($file->filename, now()->addMinutes(10));
+                return $disk->temporaryUrl($file->filename, now()->addMinutes(10));
             }
 
-            return $this->sourceDisk()->url($file->filename);
+            return $disk->url($file->filename);
         } catch (\Throwable $exception) {
             report($exception);
 
@@ -31,9 +41,9 @@ class ApplicantFileStorage
     /**
      * @return Collection<int, array{file: ApplicantFile, path: string}>
      */
-    public function copyApplicantFiles(ApplicantData $applicant, Karyawan $employee, string $companyCode): Collection
+    public function copyApplicantFiles(ApplicantData $applicant, Karyawan $employee, string $tenantCode): Collection
     {
-        $source = $this->sourceDisk();
+        $source = $this->sourceDisk($tenantCode);
         $destination = $this->tenantDisk();
         $copied = collect();
 
@@ -44,7 +54,7 @@ class ApplicantFileStorage
 
             $extension = strtolower(pathinfo($applicantFile->filename, PATHINFO_EXTENSION)) ?: 'bin';
             $type = $applicantFile->type ?: 'lainnya';
-            $path = $this->employeeFileDirectory($employee, $companyCode)
+            $path = $this->employeeFileDirectory($employee, $tenantCode)
                 ."/{$type}-".Str::lower(Str::random(20)).".{$extension}";
             $stream = $source->readStream($applicantFile->filename);
 
@@ -70,11 +80,11 @@ class ApplicantFileStorage
         return $copied;
     }
 
-    public function deleteApplicantFiles(ApplicantData $applicant, string $companyCode): void
+    public function deleteApplicantFiles(ApplicantData $applicant, string $tenantCode): void
     {
-        $disk = $this->sourceDisk();
+        $disk = $this->sourceDisk($tenantCode);
         $paths = $applicant->files()->pluck('filename')->all();
-        $directory = "Applicants/{$companyCode}/{$applicant->applicant_id}";
+        $directory = "Applicants/{$tenantCode}/{$applicant->applicant_id}";
 
         if (! $disk->deleteDirectory($directory)) {
             throw new RuntimeException('Folder gambar applicant gagal dihapus dari bucket.');
@@ -100,16 +110,28 @@ class ApplicantFileStorage
         Storage::disk('payroll_s3')->delete($paths);
     }
 
-    private function sourceDisk(): Filesystem
+    private function sourceDisk(string $tenantCode): Filesystem
     {
-        return Storage::disk('applicant_s3');
+        if (! isset($this->sourceDisks[$tenantCode])) {
+            $name = "applicant_s3_{$tenantCode}";
+            $config = config('filesystems.disks.applicant_s3');
+
+            config(["filesystems.disks.{$name}" => array_merge($config, [
+                'bucket' => self::BUCKET_NAMES[$tenantCode] ?? $tenantCode,
+                'throw' => true,
+            ])]);
+
+            $this->sourceDisks[$tenantCode] = Storage::disk($name);
+        }
+
+        return $this->sourceDisks[$tenantCode];
     }
 
-    private function employeeFileDirectory(Karyawan $employee, string $companyCode): string
+    private function employeeFileDirectory(Karyawan $employee, string $tenantCode): string
     {
         $reference = $this->employeeReference($employee);
 
-        return "employees/{$companyCode}/{$reference}";
+        return "employees/{$tenantCode}/{$reference}";
     }
 
     private function employeeReference(Karyawan $employee): string

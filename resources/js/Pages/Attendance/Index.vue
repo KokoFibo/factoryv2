@@ -1755,7 +1755,7 @@ function extraColumnLabel(data, column) {
                                     <div>
                                         <div class="flex flex-wrap items-center gap-2">
                                             <span
-                                                class="inline-flex rounded-md px-2 py-1 text-[11px] font-semibold"
+                                                class="inline-flex rounded-md px-2 py-1 text-[11px] font-semibold leading-4"
                                                 :class="record.shift === 'night'
                                                     ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300'
                                                     : record.shift === 'day'

@@ -80,7 +80,7 @@ function attendanceStatusSeverity(status) {
             <Tag v-else-if="data.review_resolved_at" severity="success" class="!px-2 !py-0.5 !text-xs !leading-4">Done review</Tag>
         </div>
         <div v-else-if="column.key === 'schedule'">
-            <span class="inline-flex rounded-md px-2 py-0.5 text-xs font-semibold" :class="data.shift === 'night' ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'">
+            <span class="inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold leading-4" :class="data.shift === 'night' ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'">
                 {{ data.shift_label || "-" }}
             </span>
             <p class="mt-1 text-xs text-slate-500">{{ data.schedule_label || "-" }}</p>

@@ -19,8 +19,6 @@ use Throwable;
 
 class ApplicantAcceptanceService
 {
-    public const UNDO_HOURS = 6;
-
     public function __construct(
         private readonly TenantContext $tenant,
         private readonly ApplicantFileStorage $files,
@@ -79,7 +77,6 @@ class ApplicantAcceptanceService
 
         $operationId = (string) Str::uuid();
         $acceptedAt = now();
-        $previousStatus = $applicant->recruitment_status ?? ApplicantStatus::Applied;
         $employeeCreated = ! $existing instanceof Karyawan;
         $copied = collect();
         $employee = $existing;
@@ -94,7 +91,6 @@ class ApplicantAcceptanceService
                 $companyCode,
                 $email,
                 $operationId,
-                $previousStatus,
                 $employeeCreated,
                 &$copied,
                 &$employee,
@@ -152,7 +148,6 @@ class ApplicantAcceptanceService
                     'operation_id' => $operationId,
                     'applicant_id' => $applicant->id,
                     'applicant_label' => "{$applicant->applicant_id} - {$applicant->nama}",
-                    'previous_status' => $previousStatus->value,
                     'employee_id' => $employee->id,
                     'employee_nip' => $employee->nip,
                     'employee_created' => $employeeCreated,
@@ -160,7 +155,6 @@ class ApplicantAcceptanceService
                     'integration_status' => 'pending',
                     'accepted_by' => $actor->id,
                     'accepted_at' => $acceptedAt,
-                    'undo_deadline_at' => $acceptedAt->copy()->addHours(self::UNDO_HOURS),
                 ]);
             });
 
@@ -235,79 +229,6 @@ class ApplicantAcceptanceService
 
             throw $exception;
         }
-    }
-
-    public function undo(
-        ApplicantData $applicant,
-        User $actor,
-    ): ApplicantAcceptanceEvent {
-        $this->assertCompany($applicant);
-
-        if ($applicant->recruitment_status !== ApplicantStatus::Accepted) {
-            throw ValidationException::withMessages([
-                'undo' => 'Undo hanya berlaku untuk applicant berstatus Diterima.',
-            ]);
-        }
-
-        $event = $this->latestEventQuery($applicant)
-            ->where('integration_status', 'completed')
-            ->whereNull('undone_at')
-            ->where('undo_deadline_at', '>=', now())
-            ->first();
-
-        if ($event === null) {
-            throw ValidationException::withMessages([
-                'undo' => 'Acceptance tidak dapat dibatalkan atau batas 6 jam telah berakhir.',
-            ]);
-        }
-
-        if ($event->presensi_account_created) {
-            $this->employment->removeProvisionedApplicant($event);
-        }
-
-        $this->files->deletePayrollPaths($event->copied_file_paths ?? []);
-
-        DB::transaction(function () use ($applicant, $actor, $event): void {
-            if ($event->employee_created && $event->employee_id !== null) {
-                Karyawan::withoutGlobalScopes()
-                    ->whereKey($event->employee_id)
-                    ->delete();
-            }
-
-            $applicant->forceFill([
-                'recruitment_status' => ApplicantStatus::from($event->previous_status),
-            ])->save();
-            $event->forceFill([
-                'undone_at' => now(),
-                'undone_by' => $actor->id,
-            ])->save();
-
-            $this->audit->record(
-                eventType: 'applicant_acceptance_undone',
-                subjectType: 'applicant',
-                subjectId: $applicant->id,
-                subjectLabel: "{$applicant->applicant_id} - {$applicant->nama}",
-                metadata: [
-                    'acceptance_operation_id' => $event->operation_id,
-                    'employee_id' => $event->employee_id,
-                    'employee_nip' => $event->employee_nip,
-                    'presensi_user_id' => $event->presensi_user_id,
-                    'restored_status' => $event->previous_status,
-                ],
-                actor: $actor,
-            );
-        });
-
-        return $event->refresh();
-    }
-
-    public function latestUndoable(ApplicantData $applicant): ?ApplicantAcceptanceEvent
-    {
-        return $this->latestEventQuery($applicant)
-            ->where('integration_status', 'completed')
-            ->whereNull('undone_at')
-            ->where('undo_deadline_at', '>=', now())
-            ->first();
     }
 
     private function latestEventQuery(ApplicantData $applicant): Builder

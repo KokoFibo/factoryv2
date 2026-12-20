@@ -424,7 +424,7 @@ const helpItems = [
                 <div class="pointer-events-none absolute -bottom-40 left-1/3 h-80 w-80 rounded-full bg-sky-500/10 blur-3xl" />
                 <div class="relative grid gap-8 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
                     <div>
-                        <span class="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-300">
+                        <span class="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] font-bold uppercase leading-4 tracking-[0.16em] text-slate-300">
                             <i class="pi pi-compass text-[10px]" />
                             Mulai dari sini
                         </span>

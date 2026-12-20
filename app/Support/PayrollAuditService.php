@@ -21,7 +21,6 @@ class PayrollAuditService
         'employee_migrated' => 'Data karyawan dimigrasikan',
         'applicant_status_updated' => 'Status applicant diubah',
         'applicant_accepted' => 'Applicant diterima menjadi karyawan',
-        'applicant_acceptance_undone' => 'Penerimaan applicant dibatalkan',
         'applicant_deleted' => 'Applicant dihapus',
         'attendance_created' => 'Attendance dibuat',
         'attendance_updated' => 'Attendance diubah',

@@ -399,7 +399,7 @@ class KaryawanEmploymentService
                 'nip' => $event->employee_nip,
                 'user_id' => $event->presensi_user_id,
             ],
-            'undo',
+            'status',
             'Penghapusan akun Presensi applicant gagal.',
         );
     }

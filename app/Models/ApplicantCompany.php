@@ -14,7 +14,7 @@ class ApplicantCompany extends Model
 {
     protected $connection = 'applicant';
 
-    protected $table = 'companies';
+    protected $table = 'tenants';
 
     protected function casts(): array
     {

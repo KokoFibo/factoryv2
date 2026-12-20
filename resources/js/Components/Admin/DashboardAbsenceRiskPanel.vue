@@ -351,16 +351,16 @@ function terminateSelectedEmployees(selected, status) {
         </template>
         <template #content>
             <ProgressBar v-if="loading" mode="indeterminate" class="mb-4 h-1" />
-            <Message v-if="loadError || employmentActionError" severity="error" :closable="false" class="mb-4">
+            <Message v-if="loadError || employmentActionError" severity="error" size="small" :closable="false" class="mb-4">
                 {{ loadError || employmentActionError }}
             </Message>
-            <Message v-if="bulkFeedback" :severity="bulkFeedback.type" :closable="false" class="mb-4">
+            <Message v-if="bulkFeedback" :severity="bulkFeedback.type" size="small" :closable="false" class="mb-4">
                 <div>
                     <p class="font-semibold">{{ bulkFeedback.title }}</p>
-                    <p class="mt-1 text-sm">{{ bulkFeedback.message }}</p>
+                    <p class="mt-1 text-xs">{{ bulkFeedback.message }}</p>
                     <ul
                         v-if="bulkFeedback.failed_items?.length"
-                        class="mt-2 max-h-40 list-disc space-y-1 overflow-y-auto pl-5 text-sm"
+                        class="mt-2 max-h-40 list-disc space-y-1 overflow-y-auto pl-5 text-xs"
                     >
                         <li v-for="item in bulkFeedback.failed_items" :key="item.uuid">
                             <span class="font-semibold">{{ item.name }}</span>: {{ item.reason }}

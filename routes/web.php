@@ -165,9 +165,6 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         Route::patch('/{applicant}/status', [ApplicantController::class, 'updateStatus'])
             ->whereNumber('applicant')
             ->name('status.update');
-        Route::post('/{applicant}/undo-acceptance', [ApplicantController::class, 'undoAcceptance'])
-            ->whereNumber('applicant')
-            ->name('undo-acceptance');
         Route::delete('/{applicant}', [ApplicantController::class, 'destroy'])
             ->whereNumber('applicant')
             ->name('destroy');

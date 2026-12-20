@@ -13,7 +13,6 @@ return new class extends Migration
             $table->uuid('operation_id')->unique();
             $table->unsignedBigInteger('applicant_id')->index();
             $table->string('applicant_label');
-            $table->string('previous_status', 32);
             $table->unsignedBigInteger('employee_id')->nullable()->index();
             $table->unsignedBigInteger('employee_nip')->nullable()->index();
             $table->unsignedBigInteger('presensi_user_id')->nullable();
@@ -25,9 +24,6 @@ return new class extends Migration
             $table->text('integration_error')->nullable();
             $table->foreignId('accepted_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('accepted_at')->index();
-            $table->timestamp('undo_deadline_at')->index();
-            $table->timestamp('undone_at')->nullable();
-            $table->foreignId('undone_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
 
             $table->index(['applicant_id', 'accepted_at']);

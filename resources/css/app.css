@@ -3,6 +3,13 @@
 
 @custom-variant dark (&:where(.app-dark, .app-dark *));
 
+@layer utilities {
+    .p-tag.p-tag {
+        font-size: 0.6875rem !important;
+        line-height: 1rem !important;
+    }
+}
+
 @theme {
     --font-sans: "Plus Jakarta Sans", "Figtree", ui-sans-serif, system-ui, sans-serif;
     --color-brand-50: oklch(0.97 0.015 248);
@@ -68,7 +75,7 @@ body {
 }
 
 .attendance-table .attendance-compact-tag {
-    font-size: 0.68rem;
+    font-size: 0.6875rem;
     line-height: 1rem;
     padding: 0.125rem 0.35rem;
 }
