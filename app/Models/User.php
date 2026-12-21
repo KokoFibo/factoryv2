@@ -27,6 +27,15 @@ class User extends Authenticatable
         self::ROLE_DEVELOPER,
     ];
 
+    public const DEVELOPER_ONLY_EMAILS = [
+        'admin@gmail.com',
+        'kokonacci@gmail.com',
+        'manager@gmail.com',
+        'senior@gmail.com',
+        'super@gmail.com',
+        'supervisor@gmail.com',
+    ];
+
     public const ASSIGNABLE_ROLE_IDS = [3, 4, 5, 6, 7, 8];
 
     /**
@@ -68,6 +77,13 @@ class User extends Authenticatable
 
     public function canManageUser(User $user): bool
     {
+        if (
+            (int) $this->role !== self::ROLE_DEVELOPER
+            && in_array(mb_strtolower(trim((string) $user->email)), self::DEVELOPER_ONLY_EMAILS, true)
+        ) {
+            return false;
+        }
+
         return in_array((int) $user->role, $this->manageableRoleIds(), true);
     }
 }

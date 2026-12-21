@@ -18,6 +18,11 @@ class ServerHealthMonitor
     /** @var array<string, mixed>|null */
     private ?array $sslStatus = null;
 
+    public function __construct(
+        private readonly AwsS3Monitor $awsS3Monitor,
+        private readonly DatabaseBackupMonitor $backupMonitor,
+    ) {}
+
     /**
      * @return array<string, mixed>
      */
@@ -43,6 +48,8 @@ class ServerHealthMonitor
             'failed_jobs' => $this->failedJobsCount(),
             'processes' => $diagnostics['processes'],
             'ssl' => $this->sslCertificateStatus(),
+            'aws_s3' => $this->awsS3Monitor->snapshot(),
+            'database_backup' => $this->backupMonitor->snapshot(),
         ];
     }
 

@@ -276,17 +276,74 @@ test('non developer user managers cannot see restricted last login data', functi
     $rows = collect($response->viewData('page')['props']['users']['data'])->keyBy('email');
 
     foreach (array_keys($restrictedAccounts) as $email) {
-        expect($rows[$email])->not->toHaveKey('last_login_at');
+        expect($rows)->not->toHaveKey($email);
     }
 
     expect($rows['general.senior@example.com'])->toHaveKey('last_login_at')
         ->and($rows['general.senior@example.com']['last_login_at'])->toBe($loginAt->toIso8601String());
     expect($rows['general.admin@example.com'])->toHaveKey('last_login_at');
     expect($rows['general.supervisor@example.com'])->toHaveKey('last_login_at');
+    expect($response->viewData('page')['props']['stats']['total'])->toBe(4);
 })->with([
     'senior admin' => [6],
     'super admin' => [7],
 ]);
+
+test('non developer managers cannot modify or delete restricted email accounts', function (int $actorRole) {
+    $actor = User::factory()->create(['role' => $actorRole]);
+    $restrictedManager = User::factory()->create([
+        'role' => 4,
+        'email' => 'manager@gmail.com',
+        'name' => 'Restricted Manager',
+    ]);
+
+    $this->actingAs($actor)
+        ->put(route('admin.users.update', $restrictedManager), [
+            'name' => 'Changed Manager',
+            'email' => $restrictedManager->email,
+            'username' => $restrictedManager->username,
+            'role' => 4,
+            'language' => $restrictedManager->language,
+            'password' => '',
+            'password_confirmation' => '',
+        ])
+        ->assertForbidden();
+
+    $this->actingAs($actor)
+        ->delete(route('admin.users.destroy', $restrictedManager))
+        ->assertForbidden();
+
+    expect($restrictedManager->refresh())
+        ->name->toBe('Restricted Manager')
+        ->role->toBe(4);
+})->with([
+    'senior admin' => [6],
+    'super admin' => [7],
+]);
+
+test('developer can modify a restricted email account', function () {
+    $this->seed(RoleSeeder::class);
+    $developer = User::factory()->create(['role' => 8]);
+    $restrictedManager = User::factory()->create([
+        'role' => 4,
+        'email' => 'manager@gmail.com',
+        'name' => 'Restricted Manager',
+    ]);
+
+    $this->actingAs($developer)
+        ->put(route('admin.users.update', $restrictedManager), [
+            'name' => 'Updated Restricted Manager',
+            'email' => $restrictedManager->email,
+            'username' => $restrictedManager->username,
+            'role' => 4,
+            'language' => $restrictedManager->language,
+            'password' => '',
+            'password_confirmation' => '',
+        ])
+        ->assertRedirect();
+
+    expect($restrictedManager->refresh()->name)->toBe('Updated Restricted Manager');
+});
 
 test('registration route remains removed', function () {
     $this->get('/register')->assertNotFound();

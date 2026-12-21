@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 
 const streamUrl = route("admin.developer-settings.server-health.stream");
 const eventSource = ref(null);
@@ -7,6 +7,9 @@ const snapshot = ref(null);
 const streamState = ref("connecting");
 const paused = ref(false);
 const errorMessage = ref("");
+const backupHistoryPage = ref(1);
+const expandedHistoryRunId = ref(null);
+const backupHistoryPageSize = 5;
 
 const statusLabel = computed(() => {
     if (paused.value) {
@@ -40,6 +43,22 @@ const diagnostics = computed(() => {
         swap: data.memory?.swap ?? {},
         disk: data.disk ?? {},
     };
+});
+
+const awsSnapshot = computed(() => snapshot.value?.aws_s3 ?? null);
+const backupSnapshot = computed(() => snapshot.value?.database_backup ?? null);
+const previousBackupHistory = computed(() => (
+    (backupSnapshot.value?.history ?? []).filter(
+        (run) => run.run_id !== backupSnapshot.value?.latest?.run_id,
+    )
+));
+const backupHistoryPageCount = computed(() => (
+    Math.max(1, Math.ceil(previousBackupHistory.value.length / backupHistoryPageSize))
+));
+const paginatedBackupHistory = computed(() => {
+    const start = (backupHistoryPage.value - 1) * backupHistoryPageSize;
+
+    return previousBackupHistory.value.slice(start, start + backupHistoryPageSize);
 });
 
 const metricCards = computed(() => {
@@ -235,7 +254,7 @@ function formatUptime(seconds) {
     return `${formatNumber(days)} hari ${formatNumber(hours)} jam ${formatNumber(minutes)} menit`;
 }
 
-function formatDateTime(value) {
+function formatDateTime(value, timeZone = "Asia/Jakarta") {
     if (!value) {
         return "N/A";
     }
@@ -249,9 +268,108 @@ function formatDateTime(value) {
     return new Intl.DateTimeFormat("id-ID", {
         dateStyle: "medium",
         timeStyle: "medium",
-        timeZone: "Asia/Jakarta",
+        timeZone,
     }).format(date);
 }
+
+function formatBytes(value) {
+    if (value === null || value === undefined || Number.isNaN(Number(value))) {
+        return "Not Available";
+    }
+
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let size = Number(value);
+    let unitIndex = 0;
+
+    while (size >= 1024 && unitIndex < units.length - 1) {
+        size /= 1024;
+        unitIndex++;
+    }
+
+    return `${size.toLocaleString("id-ID", {
+        minimumFractionDigits: unitIndex === 0 ? 0 : 1,
+        maximumFractionDigits: unitIndex === 0 ? 0 : 2,
+    })} ${units[unitIndex]}`;
+}
+
+function formatDuration(seconds) {
+    if (seconds === null || seconds === undefined) {
+        return "Not Available";
+    }
+
+    const total = Math.max(0, Math.round(Number(seconds)));
+
+    if (total < 60) {
+        return `${total} detik`;
+    }
+
+    const minutes = Math.floor(total / 60);
+    const remaining = total % 60;
+
+    return `${minutes} menit ${remaining} detik`;
+}
+
+function statusTone(status) {
+    if (["success", "connected", "active", "authenticated", "verified"].includes(status)) {
+        return "border-emerald-400/40 bg-emerald-400/10 text-emerald-200";
+    }
+
+    if (["failed", "error", "disconnected", "access_denied"].includes(status)) {
+        return "border-rose-400/40 bg-rose-400/10 text-rose-200";
+    }
+
+    if (["warning", "degraded", "incomplete", "pending", "not_verified", "running"].includes(status)) {
+        return "border-amber-400/40 bg-amber-400/10 text-amber-200";
+    }
+
+    return "border-server-console-border/50 bg-server-console-paper/5 text-server-console-paper/55";
+}
+
+function monitorStatusLabel(status) {
+    return {
+        success: "Success",
+        failed: "Failed",
+        running: "Running",
+        incomplete: "Incomplete",
+        unavailable: "Not Available",
+        unknown: "Unknown",
+        error: "Error",
+        pending: "Pending",
+        connected: "Connected",
+        disconnected: "Disconnected",
+        active: "Active",
+        inactive: "Inactive",
+        authenticated: "Tersedia",
+        access_denied: "Access Denied",
+        degraded: "Warning",
+        not_configured: "Not Configured",
+        not_available: "Not Available",
+        not_verified: "Not Verified",
+        denied: "Denied",
+        verified: "Verified",
+        present: "Tercatat",
+    }[status] ?? (status ? String(status) : "Unknown");
+}
+
+function permissionLabel(status) {
+    return {
+        success: "Allowed",
+        denied: "Denied",
+        error: "Error",
+        not_available: "Not Available",
+        not_verified: "Not Verified",
+    }[status] ?? monitorStatusLabel(status);
+}
+
+function toggleHistoryRun(runId) {
+    expandedHistoryRunId.value = expandedHistoryRunId.value === runId ? null : runId;
+}
+
+watch(backupHistoryPageCount, (pageCount) => {
+    if (backupHistoryPage.value > pageCount) {
+        backupHistoryPage.value = pageCount;
+    }
+});
 
 function serviceClasses(service) {
     if (!service.present) {
@@ -479,6 +597,384 @@ onUnmounted(() => {
                         </p>
                     </article>
                 </div>
+
+                <article
+                    v-if="awsSnapshot"
+                    class="overflow-hidden rounded-2xl border border-server-console-border/50 bg-server-console-paper/5"
+                >
+                    <div class="flex flex-col gap-3 border-b border-server-console-border/40 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <i class="pi pi-cloud text-server-console-accent" />
+                                <h3 class="text-sm font-bold">AWS S3 Monitoring</h3>
+                            </div>
+                            <p class="mt-1 text-[11px] text-server-console-paper/45">
+                                Pemeriksaan read-only · data berat memakai cache TTL
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 text-[10px]">
+                            <span class="rounded-full border px-3 py-1.5 font-bold uppercase tracking-wide" :class="statusTone(awsSnapshot.status)">
+                                {{ monitorStatusLabel(awsSnapshot.status) }}
+                            </span>
+                            <span class="text-server-console-paper/45">
+                                Dicek {{ formatDateTime(awsSnapshot.checked_at) }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="space-y-4 p-4 sm:p-5">
+                        <div v-if="awsSnapshot.message" class="rounded-xl border border-server-console-border/50 bg-server-console-border/10 px-4 py-3 text-xs leading-5 text-server-console-paper/70">
+                            {{ awsSnapshot.message }}
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2 lg:grid-cols-5">
+                            <div class="rounded-xl border border-server-console-border/35 bg-server-console-paper/5 p-3">
+                                <p class="text-[10px] font-bold uppercase tracking-wide text-server-console-paper/40">Bucket dipantau</p>
+                                <p class="mt-2 font-mono text-lg font-bold">{{ formatNumber(awsSnapshot.summary.total_buckets) }}</p>
+                            </div>
+                            <div class="rounded-xl border border-server-console-border/35 bg-server-console-paper/5 p-3">
+                                <p class="text-[10px] font-bold uppercase tracking-wide text-server-console-paper/40">Total objek</p>
+                                <p class="mt-2 font-mono text-lg font-bold">
+                                    {{ awsSnapshot.summary.total_objects === null ? "Not Available" : formatNumber(awsSnapshot.summary.total_objects) }}
+                                </p>
+                            </div>
+                            <div class="rounded-xl border border-server-console-border/35 bg-server-console-paper/5 p-3">
+                                <p class="text-[10px] font-bold uppercase tracking-wide text-server-console-paper/40">Total storage</p>
+                                <p class="mt-2 font-mono text-lg font-bold">
+                                    {{ awsSnapshot.summary.total_size_bytes === null ? "Not Available" : formatBytes(awsSnapshot.summary.total_size_bytes) }}
+                                </p>
+                            </div>
+                            <div class="rounded-xl border border-server-console-border/35 bg-server-console-paper/5 p-3">
+                                <p class="text-[10px] font-bold uppercase tracking-wide text-server-console-paper/40">Bucket bermasalah</p>
+                                <p class="mt-2 font-mono text-lg font-bold">{{ formatNumber(awsSnapshot.summary.error_buckets) }}</p>
+                            </div>
+                            <div class="col-span-2 rounded-xl border border-server-console-border/35 bg-server-console-paper/5 p-3 lg:col-span-1">
+                                <p class="text-[10px] font-bold uppercase tracking-wide text-server-console-paper/40">Metrik CloudWatch</p>
+                                <p class="mt-2 text-xs font-semibold leading-5">
+                                    {{ awsSnapshot.summary.metrics_updated_at ? formatDateTime(awsSnapshot.summary.metrics_updated_at) : "Not Available" }}
+                                </p>
+                                <p class="mt-1 text-[10px] text-server-console-paper/40">Statistik harian, bukan real-time</p>
+                            </div>
+                        </div>
+
+                        <div v-if="awsSnapshot.buckets.length" class="grid gap-3 xl:grid-cols-2">
+                            <article
+                                v-for="bucket in awsSnapshot.buckets"
+                                :key="bucket.key"
+                                class="rounded-xl border border-server-console-border/40 bg-server-console-paper/5 p-4"
+                            >
+                                <div class="flex items-start justify-between gap-3">
+                                    <div class="min-w-0">
+                                        <p class="text-[10px] font-bold uppercase tracking-wide text-server-console-paper/40">{{ bucket.label }}</p>
+                                        <h4 class="mt-1 break-all font-mono text-sm font-bold">{{ bucket.bucket }}</h4>
+                                        <p class="mt-1 text-[10px] text-server-console-paper/45">
+                                            {{ bucket.region }} · {{ bucket.provider === "aws_s3" ? "AWS S3" : "S3-compatible" }}
+                                        </p>
+                                    </div>
+                                    <span class="shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase" :class="statusTone(bucket.status)">
+                                        {{ monitorStatusLabel(bucket.status) }}
+                                    </span>
+                                </div>
+
+                                <dl class="mt-4 grid grid-cols-2 gap-2">
+                                    <div class="rounded-lg bg-server-console-paper/5 p-2.5">
+                                        <dt class="text-[10px] text-server-console-paper/40">Jumlah objek</dt>
+                                        <dd class="mt-1 font-mono text-xs font-bold">
+                                            {{ bucket.object_count === null ? "Not Available" : formatNumber(bucket.object_count) }}
+                                        </dd>
+                                    </div>
+                                    <div class="rounded-lg bg-server-console-paper/5 p-2.5">
+                                        <dt class="text-[10px] text-server-console-paper/40">Ukuran</dt>
+                                        <dd class="mt-1 font-mono text-xs font-bold">
+                                            {{ bucket.size_bytes === null ? "Not Available" : formatBytes(bucket.size_bytes) }}
+                                        </dd>
+                                    </div>
+                                    <div class="rounded-lg bg-server-console-paper/5 p-2.5">
+                                        <dt class="text-[10px] text-server-console-paper/40">Autentikasi</dt>
+                                        <dd class="mt-1 text-xs font-semibold">{{ monitorStatusLabel(bucket.auth_status) }}</dd>
+                                    </div>
+                                    <div class="rounded-lg bg-server-console-paper/5 p-2.5">
+                                        <dt class="text-[10px] text-server-console-paper/40">Dicek terakhir</dt>
+                                        <dd class="mt-1 text-[11px] font-semibold">{{ formatDateTime(bucket.checked_at) }}</dd>
+                                    </div>
+                                </dl>
+
+                                <div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                    <span class="rounded-lg border px-2 py-1.5 text-center text-[10px] font-semibold" :class="statusTone(bucket.permissions.list_bucket)">
+                                        List: {{ permissionLabel(bucket.permissions.list_bucket) }}
+                                    </span>
+                                    <span class="rounded-lg border px-2 py-1.5 text-center text-[10px] font-semibold" :class="statusTone(bucket.permissions.get_object)">
+                                        Get: {{ permissionLabel(bucket.permissions.get_object) }}
+                                    </span>
+                                    <span class="rounded-lg border px-2 py-1.5 text-center text-[10px] font-semibold" :class="statusTone(bucket.permissions.put_object)">
+                                        Put: {{ permissionLabel(bucket.permissions.put_object) }}
+                                    </span>
+                                    <span class="rounded-lg border px-2 py-1.5 text-center text-[10px] font-semibold" :class="statusTone(bucket.permissions.delete_object)">
+                                        Delete: {{ permissionLabel(bucket.permissions.delete_object) }}
+                                    </span>
+                                </div>
+
+                                <p v-if="bucket.message" class="mt-3 text-[11px] leading-5 text-server-console-paper/60">{{ bucket.message }}</p>
+                            </article>
+                        </div>
+
+                        <p v-else class="py-4 text-center text-xs text-server-console-paper/45">
+                            Tidak ada bucket yang dapat dimonitor dengan konfigurasi saat ini.
+                        </p>
+                    </div>
+                </article>
+
+                <article
+                    v-if="backupSnapshot"
+                    class="overflow-hidden rounded-2xl border border-server-console-border/50 bg-server-console-paper/5"
+                >
+                    <div class="flex flex-col gap-3 border-b border-server-console-border/40 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <i class="pi pi-database text-server-console-accent" />
+                                <h3 class="text-sm font-bold">Database Backup & Cron Monitoring</h3>
+                            </div>
+                            <p class="mt-1 text-[11px] text-server-console-paper/45">
+                                Status dibaca dari konfigurasi Cron dan seluruh Run ID pada log backup VPS.
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 text-[10px]">
+                            <span class="rounded-full border px-3 py-1.5 font-bold uppercase tracking-wide" :class="statusTone(backupSnapshot.status)">
+                                {{ monitorStatusLabel(backupSnapshot.status) }}
+                            </span>
+                            <span class="text-server-console-paper/45">
+                                Dicek {{ formatDateTime(backupSnapshot.checked_at) }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="space-y-4 p-4 sm:p-5">
+                        <div v-if="backupSnapshot.message" class="rounded-xl border border-server-console-border/50 bg-server-console-border/10 px-4 py-3 text-xs leading-5 text-server-console-paper/70">
+                            {{ backupSnapshot.message }}
+                        </div>
+
+                        <div class="grid gap-3 lg:grid-cols-2">
+                            <div class="rounded-xl border border-server-console-border/40 bg-server-console-paper/5 p-4">
+                                <div class="flex items-start justify-between gap-3">
+                                    <div>
+                                        <p class="text-[10px] font-bold uppercase tracking-wide text-server-console-paper/40">Cron Job</p>
+                                        <h4 class="mt-1 text-sm font-bold">mysql-s3-backup</h4>
+                                    </div>
+                                    <span class="rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase" :class="statusTone(backupSnapshot.cron?.status)">
+                                        {{ monitorStatusLabel(backupSnapshot.cron?.status) }}
+                                    </span>
+                                </div>
+                                <dl class="mt-4 grid grid-cols-2 gap-3 text-xs">
+                                    <div>
+                                        <dt class="text-[10px] text-server-console-paper/40">Jadwal</dt>
+                                        <dd class="mt-1 font-mono font-semibold">{{ backupSnapshot.cron?.schedule || "Not Available" }}</dd>
+                                    </div>
+                                    <div>
+                                        <dt class="text-[10px] text-server-console-paper/40">User Cron</dt>
+                                        <dd class="mt-1 font-mono font-semibold">{{ backupSnapshot.cron?.user || "-" }}</dd>
+                                    </div>
+                                    <div class="col-span-2">
+                                        <dt class="text-[10px] text-server-console-paper/40">Script</dt>
+                                        <dd class="mt-1 break-all font-mono text-[11px]">{{ backupSnapshot.cron?.script_path || "-" }}</dd>
+                                    </div>
+                                    <div class="col-span-2">
+                                        <dt class="text-[10px] text-server-console-paper/40">Command aman</dt>
+                                        <dd class="mt-1 break-all rounded-lg bg-server-console-base/50 p-2.5 font-mono text-[10px] leading-5 text-server-console-paper/65">
+                                            {{ backupSnapshot.cron?.command || "Not Available" }}
+                                        </dd>
+                                    </div>
+                                </dl>
+                            </div>
+
+                            <div class="rounded-xl border border-server-console-border/40 bg-server-console-paper/5 p-4">
+                                <p class="text-[10px] font-bold uppercase tracking-wide text-server-console-paper/40">Jadwal berikutnya</p>
+                                <template v-if="backupSnapshot.next_backup">
+                                    <p class="mt-3 font-mono text-lg font-bold">{{ backupSnapshot.next_backup.frequency }}</p>
+                                    <p class="mt-2 text-xs font-semibold">
+                                        {{ formatDateTime(backupSnapshot.next_backup.display_time, backupSnapshot.next_backup.display_timezone) }}
+                                        <span class="text-server-console-paper/45">WIB</span>
+                                    </p>
+                                    <p class="mt-1 text-[11px] text-server-console-paper/45">
+                                        {{ formatDateTime(backupSnapshot.next_backup.server_time, backupSnapshot.next_backup.timezone) }} {{ backupSnapshot.next_backup.timezone }}
+                                    </p>
+                                </template>
+                                <p v-else class="mt-3 text-xs leading-5 text-server-console-paper/50">
+                                    Jadwal berikutnya belum dapat ditentukan dari konfigurasi Cron.
+                                </p>
+                                <p class="mt-4 border-t border-server-console-border/30 pt-3 text-[10px] text-server-console-paper/40">
+                                    Data berhasil diambil terakhir:
+                                    {{ backupSnapshot.last_success_at ? formatDateTime(backupSnapshot.last_success_at) : "Not Available" }}
+                                </p>
+                            </div>
+                        </div>
+
+                        <template v-if="backupSnapshot.latest">
+                            <div class="rounded-xl border border-server-console-border/40 bg-server-console-paper/5 p-4">
+                                <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                    <div>
+                                        <p class="text-[10px] font-bold uppercase tracking-wide text-server-console-paper/40">Run terakhir</p>
+                                        <h4 class="mt-1 break-all font-mono text-sm font-bold">{{ backupSnapshot.latest.run_id }}</h4>
+                                        <p class="mt-1 text-[11px] text-server-console-paper/50">
+                                            {{ formatDateTime(backupSnapshot.latest.started_at) }}
+                                            <template v-if="backupSnapshot.latest.completed_at">
+                                                – {{ formatDateTime(backupSnapshot.latest.completed_at) }}
+                                            </template>
+                                        </p>
+                                    </div>
+                                    <span class="self-start rounded-full border px-3 py-1.5 text-[10px] font-bold uppercase" :class="statusTone(backupSnapshot.latest.status)">
+                                        {{ monitorStatusLabel(backupSnapshot.latest.status) }}
+                                    </span>
+                                </div>
+
+                                <div class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+                                    <div class="rounded-lg bg-server-console-paper/5 p-3">
+                                        <p class="text-[10px] text-server-console-paper/40">Database</p>
+                                        <p class="mt-1 font-mono text-lg font-bold">{{ formatNumber(backupSnapshot.latest.total_databases) }}</p>
+                                    </div>
+                                    <div class="rounded-lg bg-server-console-paper/5 p-3">
+                                        <p class="text-[10px] text-server-console-paper/40">Backup dibuat</p>
+                                        <p class="mt-1 font-mono text-lg font-bold">{{ formatNumber(backupSnapshot.latest.backup_created_count) }}</p>
+                                    </div>
+                                    <div class="rounded-lg bg-server-console-paper/5 p-3">
+                                        <p class="text-[10px] text-server-console-paper/40">Uploaded</p>
+                                        <p class="mt-1 font-mono text-lg font-bold">{{ formatNumber(backupSnapshot.latest.uploaded_count) }}</p>
+                                    </div>
+                                    <div class="rounded-lg bg-server-console-paper/5 p-3">
+                                        <p class="text-[10px] text-server-console-paper/40">Verified</p>
+                                        <p class="mt-1 font-mono text-lg font-bold">{{ formatNumber(backupSnapshot.latest.verified_count) }}</p>
+                                    </div>
+                                    <div class="rounded-lg bg-server-console-paper/5 p-3">
+                                        <p class="text-[10px] text-server-console-paper/40">Failed</p>
+                                        <p class="mt-1 font-mono text-lg font-bold">{{ formatNumber(backupSnapshot.latest.failed_count) }}</p>
+                                    </div>
+                                    <div class="rounded-lg bg-server-console-paper/5 p-3">
+                                        <p class="text-[10px] text-server-console-paper/40">Durasi</p>
+                                        <p class="mt-1 text-sm font-bold">{{ formatDuration(backupSnapshot.latest.duration_seconds) }}</p>
+                                    </div>
+                                </div>
+
+                                <p v-if="backupSnapshot.latest.final_message" class="mt-3 break-words font-mono text-[11px] leading-5 text-server-console-paper/60">
+                                    {{ backupSnapshot.latest.final_message }}
+                                </p>
+
+                                <div class="mt-4 overflow-x-auto">
+                                    <table class="w-full min-w-[920px] text-left text-xs">
+                                        <thead class="text-[10px] uppercase tracking-[0.1em] text-server-console-paper/40">
+                                            <tr class="border-b border-server-console-border/30">
+                                                <th class="px-3 py-2 font-bold">Database</th>
+                                                <th class="px-3 py-2 font-bold">Backup</th>
+                                                <th class="px-3 py-2 font-bold">Upload S3</th>
+                                                <th class="px-3 py-2 font-bold">Verifikasi</th>
+                                                <th class="px-3 py-2 font-bold">Ukuran</th>
+                                                <th class="px-3 py-2 font-bold">Durasi estimasi</th>
+                                                <th class="px-3 py-2 font-bold">Checksum</th>
+                                                <th class="px-3 py-2 font-bold">Tujuan</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-server-console-border/20">
+                                            <tr v-for="database in backupSnapshot.latest.databases" :key="database.database">
+                                                <td class="px-3 py-3 align-top font-mono font-bold">{{ database.database }}</td>
+                                                <td class="px-3 py-3 align-top">
+                                                    <span class="rounded-full border px-2 py-1 text-[10px] font-semibold" :class="statusTone(database.backup_created ? 'success' : database.status === 'failed' ? 'failed' : 'pending')">
+                                                        {{ database.backup_created ? "Created" : database.status === "failed" ? "Failed" : "Pending" }}
+                                                    </span>
+                                                </td>
+                                                <td class="px-3 py-3 align-top">
+                                                    <span class="rounded-full border px-2 py-1 text-[10px] font-semibold" :class="statusTone(database.upload_status === 'success' ? 'success' : database.upload_status)">
+                                                        {{ monitorStatusLabel(database.upload_status) }}
+                                                    </span>
+                                                </td>
+                                                <td class="px-3 py-3 align-top">
+                                                    <span class="rounded-full border px-2 py-1 text-[10px] font-semibold" :class="statusTone(database.verification_status === 'success' ? 'success' : database.verification_status)">
+                                                        {{ monitorStatusLabel(database.verification_status) }}
+                                                    </span>
+                                                </td>
+                                                <td class="px-3 py-3 align-top font-mono">{{ formatBytes(database.file_size_bytes) }}</td>
+                                                <td class="px-3 py-3 align-top">{{ formatDuration(database.duration_seconds_estimated) }}<span class="block text-[10px] text-server-console-paper/35">estimasi log</span></td>
+                                                <td class="px-3 py-3 align-top">{{ monitorStatusLabel(database.checksum_status) }}</td>
+                                                <td class="max-w-72 px-3 py-3 align-top">
+                                                    <span class="block break-all font-mono text-[10px] text-server-console-paper/55">{{ database.storage_location || "Not Available" }}</span>
+                                                    <span v-if="database.error" class="mt-1 block text-[10px] leading-4 text-rose-200">{{ database.error }}</span>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div class="rounded-xl border border-server-console-border/40 bg-server-console-paper/5">
+                                <div class="flex items-center justify-between gap-3 border-b border-server-console-border/30 px-4 py-3">
+                                    <div>
+                                        <p class="text-xs font-bold">Riwayat backup sebelumnya</p>
+                                        <p class="mt-0.5 text-[10px] text-server-console-paper/40">Dari seluruh Run ID pada log bulanan, terbaru lebih dulu.</p>
+                                    </div>
+                                    <span class="text-[10px] text-server-console-paper/45">{{ previousBackupHistory.length }} run</span>
+                                </div>
+
+                                <div v-if="paginatedBackupHistory.length" class="divide-y divide-server-console-border/20">
+                                    <div v-for="run in paginatedBackupHistory" :key="run.run_id">
+                                        <button
+                                            type="button"
+                                            class="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-server-console-paper/5"
+                                            @click="toggleHistoryRun(run.run_id)"
+                                        >
+                                            <span class="min-w-0">
+                                                <span class="block break-all font-mono text-xs font-bold">{{ run.run_id }}</span>
+                                                <span class="mt-1 block text-[10px] text-server-console-paper/45">
+                                                    {{ formatDateTime(run.started_at) }} · {{ formatDuration(run.duration_seconds) }}
+                                                </span>
+                                            </span>
+                                            <span class="flex shrink-0 items-center gap-2">
+                                                <span class="rounded-full border px-2.5 py-1 text-[10px] font-bold" :class="statusTone(run.status)">{{ monitorStatusLabel(run.status) }}</span>
+                                                <i :class="expandedHistoryRunId === run.run_id ? 'pi pi-chevron-up' : 'pi pi-chevron-down'" class="text-xs text-server-console-paper/50" />
+                                            </span>
+                                        </button>
+                                        <div v-if="expandedHistoryRunId === run.run_id" class="border-t border-server-console-border/20 bg-server-console-base/30 px-4 py-3">
+                                            <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                                                <div v-for="database in run.databases" :key="`${run.run_id}-${database.database}`" class="rounded-lg border border-server-console-border/30 p-3">
+                                                    <div class="flex items-center justify-between gap-2">
+                                                        <p class="font-mono text-xs font-bold">{{ database.database }}</p>
+                                                        <span class="rounded-full border px-2 py-0.5 text-[9px] font-bold" :class="statusTone(database.status)">{{ monitorStatusLabel(database.status) }}</span>
+                                                    </div>
+                                                    <p class="mt-2 text-[10px] text-server-console-paper/50">
+                                                        Backup: {{ database.backup_created ? "Created" : "Not Available" }} · Upload: {{ monitorStatusLabel(database.upload_status) }} · Verify: {{ monitorStatusLabel(database.verification_status) }}
+                                                    </p>
+                                                    <p class="mt-1 text-[10px] text-server-console-paper/40">{{ formatBytes(database.file_size_bytes) }} · {{ monitorStatusLabel(database.checksum_status) }}</p>
+                                                    <p v-if="database.error" class="mt-1 text-[10px] leading-4 text-rose-200">{{ database.error }}</p>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <p v-else class="px-4 py-5 text-center text-xs text-server-console-paper/45">Belum ada riwayat Run ID sebelumnya.</p>
+
+                                <div v-if="backupHistoryPageCount > 1" class="flex items-center justify-between gap-3 border-t border-server-console-border/30 px-4 py-3 text-xs">
+                                    <button
+                                        type="button"
+                                        class="rounded-lg border border-server-console-border/60 px-3 py-2 disabled:cursor-not-allowed disabled:opacity-35"
+                                        :disabled="backupHistoryPage <= 1"
+                                        @click="backupHistoryPage--"
+                                    >
+                                        Sebelumnya
+                                    </button>
+                                    <span class="text-server-console-paper/50">{{ backupHistoryPage }} / {{ backupHistoryPageCount }}</span>
+                                    <button
+                                        type="button"
+                                        class="rounded-lg border border-server-console-border/60 px-3 py-2 disabled:cursor-not-allowed disabled:opacity-35"
+                                        :disabled="backupHistoryPage >= backupHistoryPageCount"
+                                        @click="backupHistoryPage++"
+                                    >
+                                        Berikutnya
+                                    </button>
+                                </div>
+                            </div>
+                        </template>
+
+                        <p v-else class="rounded-xl border border-dashed border-server-console-border/40 px-4 py-8 text-center text-xs text-server-console-paper/45">
+                            Belum ada Run ID backup yang dapat ditampilkan.
+                        </p>
+                    </div>
+                </article>
 
                 <div class="flex flex-col gap-2 border-t border-server-console-border/30 pt-4 text-[10px] text-server-console-paper/40 sm:flex-row sm:items-center sm:justify-between">
                     <span>Update terakhir: {{ formatDateTime(snapshot.generated_at) }}</span>

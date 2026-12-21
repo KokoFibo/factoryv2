@@ -14,26 +14,21 @@ use Inertia\Response;
 
 class UserController extends Controller
 {
-    private const LAST_LOGIN_DEVELOPER_ONLY_EMAILS = [
-        'admin@gmail.com',
-        'kokonacci@gmail.com',
-        'manager@gmail.com',
-        'senior@gmail.com',
-        'super@gmail.com',
-        'supervisor@gmail.com',
-    ];
-
     public function index(Request $request): Response
     {
         Gate::authorize('manage-users');
         $actor = $request->user();
         $canViewLastLogin = in_array((int) $actor->role, [6, 7, 8], true);
         $viewerIsDeveloper = (int) $actor->role === User::ROLE_DEVELOPER;
+        $visibleUsers = fn () => User::query()->when(
+            ! $viewerIsDeveloper,
+            fn ($query) => $query->whereNotIn('email', User::DEVELOPER_ONLY_EMAILS),
+        );
 
         $search = trim((string) $request->query('search', ''));
         $role = (string) $request->query('role', '');
 
-        $users = User::query()
+        $users = $visibleUsers()
             ->with('assignedRole:id,name')
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where(function ($query) use ($search): void {
@@ -46,7 +41,7 @@ class UserController extends Controller
             ->orderBy('name')
             ->paginate(15)
             ->withQueryString()
-            ->through(function (User $user) use ($request, $actor, $canViewLastLogin, $viewerIsDeveloper): array {
+            ->through(function (User $user) use ($request, $actor, $canViewLastLogin): array {
                 $row = [
                     'id' => $user->id,
                     'name' => $user->name,
@@ -61,16 +56,7 @@ class UserController extends Controller
                 ];
 
                 if ($canViewLastLogin) {
-                    $isRestrictedEmail = in_array(
-                        mb_strtolower(trim((string) $user->email)),
-                        self::LAST_LOGIN_DEVELOPER_ONLY_EMAILS,
-                        true,
-                    );
-                    $canDisplayLastLogin = $viewerIsDeveloper || ! $isRestrictedEmail;
-
-                    if ($canDisplayLastLogin) {
-                        $row['last_login_at'] = $user->last_login_at?->toIso8601String();
-                    }
+                    $row['last_login_at'] = $user->last_login_at?->toIso8601String();
                 }
 
                 return $row;
@@ -93,9 +79,9 @@ class UserController extends Controller
                 ])
                 ->all(),
             'stats' => [
-                'total' => User::query()->count(),
-                'admins' => User::query()->whereIn('role', [5, 6, 7, 8])->count(),
-                'privileged' => User::query()
+                'total' => $visibleUsers()->count(),
+                'admins' => $visibleUsers()->whereIn('role', [5, 6, 7, 8])->count(),
+                'privileged' => $visibleUsers()
                     ->whereIn('role', User::USER_MANAGEMENT_ROLES)
                     ->count(),
             ],

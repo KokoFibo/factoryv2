@@ -37,6 +37,13 @@ test('developer receives an unbuffered server sent event stream', function () {
 });
 
 test('server health snapshot exposes the required diagnostics', function () {
+    config([
+        'server_monitoring.aws.filesystem_disks' => [],
+        'server_monitoring.aws.backup_bucket.bucket' => '',
+        'server_monitoring.database_backup.cron_file' => '/missing/mysql-s3-backup',
+        'server_monitoring.database_backup.log_directory' => '/missing/mysql-s3-backup-logs',
+    ]);
+
     $snapshot = app(ServerHealthMonitor::class)->snapshot();
 
     expect($snapshot)
@@ -54,11 +61,15 @@ test('server health snapshot exposes the required diagnostics', function () {
             'failed_jobs',
             'processes',
             'ssl',
+            'aws_s3',
+            'database_backup',
         ])
         ->and($snapshot['services'])->toHaveCount(4)
         ->and($snapshot['memory'])->toHaveKeys(['ram', 'swap'])
         ->and($snapshot['load_average'])->toHaveKeys(['one', 'five', 'fifteen'])
-        ->and($snapshot['ssl'])->toHaveKeys(['domain', 'status', 'expires_at', 'days_remaining', 'message']);
+        ->and($snapshot['ssl'])->toHaveKeys(['domain', 'status', 'expires_at', 'days_remaining', 'message'])
+        ->and($snapshot['aws_s3'])->toHaveKeys(['status', 'checked_at', 'summary', 'buckets'])
+        ->and($snapshot['database_backup'])->toHaveKeys(['status', 'checked_at', 'cron', 'next_backup', 'latest', 'history']);
 
     expect(count($snapshot['processes']))->toBeLessThanOrEqual(5);
 });

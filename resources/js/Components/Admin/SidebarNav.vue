@@ -44,9 +44,9 @@ const navigation = computed(() => {
                 routePattern: "admin.applicants.*",
                 icon: "pi pi-id-card",
             },
-            { label: "Absensi", routeName: "admin.attendance.index", icon: "pi pi-clock" },
+            { label: "Attendance", routeName: "admin.attendance.index", icon: "pi pi-clock" },
             {
-                label: "Hari Libur",
+                label: "Libur Nasional",
                 routeName: "admin.holidays.index",
                 routePattern: "admin.holidays.*",
                 icon: "pi pi-calendar",

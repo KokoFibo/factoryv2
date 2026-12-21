@@ -923,7 +923,7 @@ function extraColumnLabel(data, column) {
                         removable-sort
                         scrollable
                         scroll-height="620px"
-                        class="hidden text-sm sm:block"
+                        class="employee-table hidden text-sm sm:block"
                         @page="onPage"
                         @sort="onSort"
                     >
