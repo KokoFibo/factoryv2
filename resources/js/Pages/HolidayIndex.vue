@@ -11,12 +11,12 @@ defineProps({
 </script>
 
 <template>
-    <Head title="Hari Libur" />
+    <Head title="Libur Nasional" />
 
     <AdminLayout>
         <div class="space-y-6">
             <PageHeader
-                title="Hari Libur"
+                title="Libur Nasional"
                 description="Kelola kalender hari libur nasional Indonesia."
                 eyebrow="Work calendar"
             />

@@ -324,7 +324,7 @@ function periodLabel(adjustment) {
                 eyebrow="Payroll variables"
             >
                 <template #actions>
-                    <Button v-if="canMutate" v-tooltip.bottom="'Buka pengelolaan nama bonus dan potongan'" label="Kelola nama" icon="pi pi-list" severity="secondary" outlined @click="openVariableManager" />
+                    <Button v-if="canMutate" v-tooltip.bottom="'Buka pengelolaan variable bonus dan potongan'" label="Kelola variable" icon="pi pi-list" severity="secondary" outlined @click="openVariableManager" />
                     <Button v-if="canMutate" v-tooltip.bottom="'Tambahkan transaksi bonus atau potongan'" label="Tambah data" icon="pi pi-plus" severity="danger" @click="openCreate" />
                 </template>
             </PageHeader>
@@ -594,7 +594,7 @@ function periodLabel(adjustment) {
             </form>
         </Dialog>
 
-        <Dialog v-model:visible="variableDialogVisible" modal header="Kelola nama bonus & potongan" class="w-full max-w-3xl">
+        <Dialog v-model:visible="variableDialogVisible" modal header="Kelola variable bonus & potongan" class="w-full max-w-3xl">
             <div class="space-y-4">
                 <Message v-if="$page.props.errors?.variable" severity="error" :closable="false">
                     {{ $page.props.errors.variable }}

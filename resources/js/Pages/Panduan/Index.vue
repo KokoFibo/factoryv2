@@ -122,13 +122,13 @@ const allModuleGuides = [
     {
         minimumRole: 5,
         id: "holidays",
-        title: "Hari Libur",
+        title: "Libur Nasional",
         audience: "Admin ke atas",
         icon: "pi pi-calendar",
         tone: "bg-teal-50 text-teal-700 dark:bg-teal-500/10 dark:text-teal-300",
         description: "Mengelola kalender libur nasional Indonesia.",
         routeName: "admin.holidays.index",
-        actionLabel: "Buka Hari Libur",
+        actionLabel: "Buka Libur Nasional",
         steps: [
             "Gunakan filter tahun, jenis, dan status untuk menemukan tanggal.",
             "Admin, Senior Admin, Super Admin, dan Developer dapat menambah, mengubah, atau menghapus kalender.",
@@ -322,7 +322,7 @@ const allModuleGuides = [
         routeName: "admin.developer-settings.index",
         actionLabel: "Buka Pengecualian Kalender",
         steps: [
-            "Gunakan menu Hari Libur untuk menambahkan libur nasional yang berlaku global.",
+            "Gunakan menu Libur Nasional untuk menambahkan libur nasional yang berlaku global.",
             "Buka menu Pengecualian Kalender untuk tanggal yang berbeda pada company tertentu.",
             "Klik Tambah pengecualian, lalu pilih satu atau beberapa company.",
             "Isi tanggal dan pilih perlakuan Hari kerja biasa atau Libur dengan jam kerja x2.",

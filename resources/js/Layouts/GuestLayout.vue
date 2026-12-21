@@ -36,7 +36,7 @@ import BrandLogo from "@/Components/BrandLogo.vue";
                     <div class="mt-10 grid max-w-xl grid-cols-3 gap-3">
                         <div v-for="item in [
                             ['Karyawan', 'pi pi-users'],
-                            ['Absensi', 'pi pi-clock'],
+                            ['Attendance', 'pi pi-clock'],
                             ['Payroll', 'pi pi-wallet'],
                         ]" :key="item[0]" class="rounded-2xl border border-slate-200/80 bg-white/70 p-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/60">
                             <i :class="item[1]" class="text-lg text-red-600 dark:text-red-300" />

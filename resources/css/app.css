@@ -175,6 +175,12 @@ body {
     height: 1.9rem;
 }
 
+.employee-table .p-datatable-thead {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+}
+
 .p-datatable .p-datatable-tbody > tr > td.p-datatable-frozen-column {
     background: #fff !important;
     position: sticky;

@@ -1270,12 +1270,12 @@ function extraColumnLabel(data, column) {
 </script>
 
 <template>
-    <Head title="Absensi" />
+    <Head title="Attendance" />
 
     <AdminLayout>
         <div class="space-y-6">
             <PageHeader
-                title="Absensi"
+                title="Attendance"
                 description="Catat dan pantau kehadiran harian karyawan, keterlambatan, cuti, serta lembur."
                 eyebrow="Operasi harian"
             >
