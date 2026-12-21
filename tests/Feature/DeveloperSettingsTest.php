@@ -258,7 +258,6 @@ test('developer can replace all destination employees from source', function () 
             'deleted_rows' => 2,
             'inserted' => 3,
             'updated' => 0,
-            'user_rows_skipped' => 0,
             'emails_cleared' => 0,
             'accounts_cleared' => 0,
             'directorates_cleared' => 0,

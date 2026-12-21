@@ -6,7 +6,9 @@ use App\Models\CalendarOverride;
 use App\Models\Company;
 use App\Models\Karyawan;
 use App\Models\User;
+use App\Support\DashboardAnalyticsService;
 use Inertia\Testing\AssertableInertia as Assert;
+use Mockery\MockInterface;
 
 test('renders the payroll dashboard with live summary data', function () {
     $user = User::factory()->create(['role' => 5, 'email_verified_at' => now()]);
@@ -22,6 +24,8 @@ test('renders the payroll dashboard with live summary data', function () {
             ->has('employeeHighlights.month')
             ->has('employeeHighlights.birthdays')
             ->has('employeeHighlights.blacklisted_employees')
+            ->where('auth.can.absenceRisk', true)
+            ->where('auth.can.dashboardRisk', false)
             ->missing('turnoverByCompany')
             ->missing('halfDayAttendance')
             ->missing('employeeHighlights.absent_over_three_days')
@@ -422,6 +426,20 @@ test('dashboard lists active employees absent for more than three working days',
         ->assertJsonPath('absenceRisk.0.last_attendance_date', '2026-12-05');
 });
 
+test('absence risk refresh clears only its cached snapshot before recalculating', function () {
+    $senior = User::factory()->create(['role' => 6, 'email_verified_at' => now()]);
+
+    $this->mock(DashboardAnalyticsService::class, function (MockInterface $mock): void {
+        $mock->shouldReceive('forgetAbsenceRisk')->once();
+        $mock->shouldReceive('absenceRisk')->once()->andReturn(['absenceRisk' => []]);
+    });
+
+    $this->actingAs($senior)
+        ->getJson(route('admin.dashboard.data.absence-risk', ['refresh' => 1]))
+        ->assertOk()
+        ->assertJsonPath('absenceRisk', []);
+});
+
 test('turnover data endpoint returns only the requested period', function () {
     $admin = User::factory()->create(['role' => 6, 'email_verified_at' => now()]);
 
@@ -469,7 +487,8 @@ test('senior and super admin dashboards receive shared overview while risk data 
 
     $this->actingAs($admin)
         ->getJson(route('admin.dashboard.data.absence-risk'))
-        ->assertForbidden();
+        ->assertOk()
+        ->assertJsonStructure(['absenceRisk']);
 
     $this->actingAs($senior)
         ->getJson(route('admin.dashboard.data.absence-risk'))

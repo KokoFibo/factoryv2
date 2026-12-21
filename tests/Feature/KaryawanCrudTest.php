@@ -64,6 +64,27 @@ test('employee detail exposes education fields', function () {
             ->where('employee.nama_kampus', 'Universitas Indonesia'));
 });
 
+test('employee list exposes active employees with missing base salary regardless of filters', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    Karyawan::factory()->create(['nama' => 'Gaji Kosong', 'status_karyawan' => KaryawanStatus::Pkwt->value, 'gaji_pokok' => null]);
+    Karyawan::factory()->create(['nama' => 'Gaji Nol', 'status_karyawan' => KaryawanStatus::Pkwtt->value, 'gaji_pokok' => 0]);
+    Karyawan::factory()->create(['nama' => 'Gaji Valid', 'status_karyawan' => KaryawanStatus::Pkwt->value, 'gaji_pokok' => 1_000_000]);
+    Karyawan::factory()->create(['nama' => 'Dirumahkan', 'status_karyawan' => KaryawanStatus::Dirumahkan->value, 'gaji_pokok' => 0]);
+    Karyawan::factory()->create(['nama' => 'Resigned', 'status_karyawan' => KaryawanStatus::Resigned->value, 'gaji_pokok' => 0]);
+
+    $response = $this->actingAs($developer)
+        ->get(route('admin.employees.index', ['search' => 'tidak-ada', 'status' => 'resigned']));
+
+    $response->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Employees/Index')
+            ->has('salaryMissingEmployees', 2));
+
+    $names = collect($response->viewData('page')['props']['salaryMissingEmployees'])->pluck('nama')->all();
+
+    expect($names)->toEqualCanonicalizing(['Gaji Kosong', 'Gaji Nol']);
+});
+
 function validEmployeePayload(array $overrides = []): array
 {
     $jobGrade = JobGrade::factory()->create([

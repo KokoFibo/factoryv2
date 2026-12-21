@@ -154,6 +154,20 @@ class EmployeeController extends Controller
                 'nama' => $employee->nama,
             ])
             ->all();
+        $salaryMissingEmployees = Karyawan::query()
+            ->whereIn('status_karyawan', KaryawanStatus::valuesForFilter('active'))
+            ->where(function (Builder $query): void {
+                $query->whereNull('gaji_pokok')
+                    ->orWhere('gaji_pokok', '<=', 0);
+            })
+            ->orderBy('nip')
+            ->get(['uuid', 'nip', 'nama'])
+            ->map(fn (Karyawan $employee): array => [
+                'uuid' => $employee->uuid,
+                'nip' => $employee->nip,
+                'nama' => $employee->nama,
+            ])
+            ->all();
 
         return Inertia::render('Employees/Index', [
             'karyawans' => $karyawans,
@@ -161,6 +175,7 @@ class EmployeeController extends Controller
             'canManageSalaryAdjustment' => $request->user()->can('manage-salary-adjustments'),
             'canPrintIdCard' => $this->idCardSettings->enabled(),
             'incompleteEmployees' => $incompleteEmployees,
+            'salaryMissingEmployees' => $salaryMissingEmployees,
             'extraColumns' => $this->tableColumns->visibleColumns('employees'),
             'filters' => $filters,
             'canSendNotifications' => $request->user()->can('send-employee-notifications'),

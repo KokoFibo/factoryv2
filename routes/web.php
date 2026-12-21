@@ -74,10 +74,12 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         Route::middleware('can:access-dashboard-risk')->group(function (): void {
             Route::get('/turnover', [DashboardDataController::class, 'turnover'])->name('turnover');
             Route::get('/half-day', [DashboardDataController::class, 'halfDay'])->name('half-day');
-            Route::get('/absence-risk', [DashboardDataController::class, 'absenceRisk'])->name('absence-risk');
             Route::get('/birthday-distribution', [DashboardDataController::class, 'birthdayDistribution'])
                 ->name('birthday-distribution');
         });
+        Route::get('/absence-risk', [DashboardDataController::class, 'absenceRisk'])
+            ->middleware('can:access-absence-risk')
+            ->name('absence-risk');
     });
     Route::get('/panduan', GuideController::class)->name('guide.index');
 

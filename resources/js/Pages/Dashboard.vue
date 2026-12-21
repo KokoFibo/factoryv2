@@ -3,6 +3,7 @@ import { Head } from "@inertiajs/vue3";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import DashboardOverviewPanels from "@/Components/Admin/DashboardOverviewPanels.vue";
+import DashboardAbsenceRiskPanel from "@/Components/Admin/DashboardAbsenceRiskPanel.vue";
 
 defineProps({
     stats: { type: Object, required: true },
@@ -35,6 +36,11 @@ defineProps({
                 :stats="stats"
                 :education-stats="educationStats"
                 :employee-highlights="employeeHighlights"
+            />
+
+            <DashboardAbsenceRiskPanel
+                v-if="$page.props.auth?.can?.absenceRisk"
+                :today="today"
             />
         </div>
     </AdminLayout>

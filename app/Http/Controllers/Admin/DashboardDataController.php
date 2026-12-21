@@ -31,8 +31,12 @@ class DashboardDataController extends Controller
         return response()->json($analytics->halfDay($request));
     }
 
-    public function absenceRisk(DashboardAnalyticsService $analytics): JsonResponse
+    public function absenceRisk(Request $request, DashboardAnalyticsService $analytics): JsonResponse
     {
+        if ($request->boolean('refresh')) {
+            $analytics->forgetAbsenceRisk();
+        }
+
         return response()->json($analytics->absenceRisk());
     }
 
@@ -40,5 +44,4 @@ class DashboardDataController extends Controller
     {
         return response()->json($analytics->birthdayDistribution());
     }
-
 }

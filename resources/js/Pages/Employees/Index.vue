@@ -15,6 +15,7 @@ const props = defineProps({
     bankAccountAudit: { type: Object, required: true },
     canManageSalaryAdjustment: { type: Boolean, default: false },
     incompleteEmployees: { type: Array, default: () => [] },
+    salaryMissingEmployees: { type: Array, default: () => [] },
     filters: { type: Object, required: true },
     filterOptions: { type: Object, required: true },
     extraColumns: { type: Array, default: () => [] },
@@ -44,10 +45,12 @@ const exportMenu = ref(null);
 const mobileActionMenu = ref(null);
 const specialExportDialog = ref(false);
 const incompleteDialog = ref(false);
+const salaryMissingDialog = ref(false);
 const bankAccountDialogVisible = ref(false);
 const notificationDialogVisible = ref(false);
 const aiSearchExpanded = ref(false);
 const incompleteCount = computed(() => props.incompleteEmployees.length);
+const salaryMissingCount = computed(() => props.salaryMissingEmployees.length);
 const visibleTableColumns = computed(() => props.extraColumns.filter(
     (column) => !column.sticky && !["employee-actions", "attendance-actions", "payroll-detail"].includes(column.type),
 ));
@@ -721,6 +724,15 @@ function extraColumnLabel(data, column) {
                                     rounded
                                     @click="incompleteDialog = true"
                                 />
+                                <Button
+                                    v-if="salaryMissingCount"
+                                    :label="`${salaryMissingCount.toLocaleString('id-ID')} Gaji Belum Diisi`"
+                                    icon="pi pi-wallet"
+                                    size="small"
+                                    severity="danger"
+                                    rounded
+                                    @click="salaryMissingDialog = true"
+                                />
                             </div>
                             <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">
                                 {{ (aiResult?.pagination.total ?? karyawans.total).toLocaleString("id-ID") }} data ditemukan
@@ -1061,6 +1073,30 @@ function extraColumnLabel(data, column) {
                     class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-8 text-center text-sm font-semibold text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300"
                 >
                     Semua data pada filter aktif sudah lengkap.
+                </div>
+            </div>
+        </Dialog>
+
+        <Dialog
+            v-model:visible="salaryMissingDialog"
+            modal
+            header="Karyawan Aktif dengan Gaji Belum Diisi"
+            class="w-full max-w-3xl"
+        >
+            <div class="space-y-4">
+                <p class="text-sm leading-6 text-slate-500 dark:text-slate-400">
+                    Daftar ini berlaku untuk seluruh karyawan aktif PKWT dan PKWTT, tanpa mengikuti filter halaman. Gaji Pokok yang kosong, nol, atau negatif perlu dilengkapi.
+                </p>
+                <div class="grid max-h-[60vh] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                    <Link
+                        v-for="employee in salaryMissingEmployees"
+                        :key="employee.uuid"
+                        :href="route('admin.employees.edit', { karyawan: employee.uuid })"
+                        class="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 transition hover:border-red-300 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:hover:bg-red-950/50"
+                    >
+                        <span class="font-bold text-red-700 dark:text-red-300">{{ employee.nip }}</span>
+                        <span class="truncate text-xs text-slate-600 dark:text-slate-300">{{ employee.nama }}</span>
+                    </Link>
                 </div>
             </div>
         </Dialog>

@@ -243,9 +243,18 @@ function canEditPayrollField(field) {
             <section v-show="section === 'pribadi'" class="space-y-6">
                 <Card class="border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
                     <template #title>
-                        <div class="px-1">
-                            <h2 class="text-base font-bold text-slate-950 dark:text-white">Data Pribadi</h2>
-                            <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">Informasi dasar, kelahiran, pendidikan, dan kontak darurat.</p>
+                        <div class="flex flex-wrap items-start justify-between gap-3 px-1">
+                            <div class="min-w-0">
+                                <h2 class="text-base font-bold text-slate-950 dark:text-white">Data Pribadi</h2>
+                                <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">Informasi dasar, kelahiran, pendidikan, dan kontak darurat.</p>
+                            </div>
+                            <div
+                                v-if="editing && employee?.nip"
+                                class="ml-auto flex shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-950/50"
+                            >
+                                <span class="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">NIP</span>
+                                <span class="font-mono text-sm font-bold tracking-wide text-slate-900 dark:text-white">{{ employee.nip }}</span>
+                            </div>
                         </div>
                     </template>
                     <template #content>
