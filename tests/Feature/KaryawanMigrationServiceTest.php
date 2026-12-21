@@ -193,18 +193,14 @@ test('source row normalizes legacy payroll method values', function (string $leg
     'legacy monthly label' => ['Bulanan', PayrollMethod::Monthly],
 ]);
 
-test('copy skips application user email until employee already exists', function () {
+test('employee email matching an application user is still mapped for copy', function () {
     $service = new KaryawanMigrationService;
-    $applicationEmails = ['kokonacci@gmail.com' => true];
 
-    expect($service->shouldSkipSourceRowForApplicationUser(
-        email: 'KOKONACCI@gmail.com',
-        karyawanExists: false,
-        applicationEmails: $applicationEmails,
-    ))->toBeTrue()
-        ->and($service->shouldSkipSourceRowForApplicationUser(
-            email: 'kokonacci@gmail.com',
-            karyawanExists: true,
-            applicationEmails: $applicationEmails,
-        ))->toBeFalse();
+    $row = $service->mapSourceRow([
+        'id_karyawan' => 42,
+        'email' => 'kokonacci@gmail.com',
+    ], []);
+
+    expect($row['nip'])->toBe(42)
+        ->and($row['email'])->toBe('kokonacci@gmail.com');
 });

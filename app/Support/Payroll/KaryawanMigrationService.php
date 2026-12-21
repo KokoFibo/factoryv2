@@ -5,7 +5,6 @@ namespace App\Support\Payroll;
 use App\Enums\KaryawanStatus;
 use App\Enums\OutsourceType;
 use App\Enums\PayrollMethod;
-use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -298,11 +297,6 @@ class KaryawanMigrationService
             $referenceData = $this->synchronizeReferenceData();
             $legacyAdjustmentVariableIds = $this->ensureLegacyPayrollAdjustmentVariables();
             $legacyAdjustmentDate = now()->toDateString();
-            $applicationEmails = User::query()
-                ->whereNotNull('email')
-                ->pluck('email')
-                ->mapWithKeys(fn (string $email): array => [Str::lower(trim($email)) => true])
-                ->all();
             $seenEmails = [];
             $seenAccounts = [];
             $statistics = [
@@ -310,7 +304,6 @@ class KaryawanMigrationService
                 'deleted_rows' => $deletedRows,
                 'inserted' => 0,
                 'updated' => 0,
-                'user_rows_skipped' => 0,
                 'emails_cleared' => 0,
                 'accounts_cleared' => 0,
                 'directorates_cleared' => 0,
@@ -333,7 +326,6 @@ class KaryawanMigrationService
                     &$seenEmails,
                     &$seenAccounts,
                     $existingByNip,
-                    $applicationEmails,
                     $referenceData,
                     $legacyAdjustmentVariableIds,
                     $legacyAdjustmentDate,
@@ -349,16 +341,6 @@ class KaryawanMigrationService
                         $existing = $existingByNip[$nip] ?? null;
 
                         $statistics['source_rows']++;
-
-                        if ($this->shouldSkipSourceRowForApplicationUser(
-                            email: $this->stringOrNull($source['email'] ?? null),
-                            karyawanExists: $existing !== null,
-                            applicationEmails: $applicationEmails,
-                        )) {
-                            $statistics['user_rows_skipped']++;
-
-                            continue;
-                        }
 
                         $row = $this->mapSourceRow($source, $referenceData['maps']);
                         $row['uuid'] = $existing?->uuid ?? (string) Str::uuid();
@@ -714,21 +696,6 @@ class KaryawanMigrationService
         }
 
         return $rows;
-    }
-
-    /**
-     * @param  array<string, bool>  $applicationEmails
-     */
-    public function shouldSkipSourceRowForApplicationUser(
-        ?string $email,
-        bool $karyawanExists,
-        array $applicationEmails,
-    ): bool {
-        if ($email === null || $karyawanExists) {
-            return false;
-        }
-
-        return isset($applicationEmails[Str::lower(trim($email))]);
     }
 
     public function sourceDatabase(): string

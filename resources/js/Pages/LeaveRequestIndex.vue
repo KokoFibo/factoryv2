@@ -350,7 +350,7 @@ async function loadBalancePreview() {
 
                                     <div class="mt-3 flex flex-wrap gap-2">
                                         <Tag :severity="request.use_annual_leave ? 'success' : 'secondary'">
-                                            {{ request.use_annual_leave ? `${request.annual_leave_days} hari cuti tahunan` : "Tidak memakai cuti tahunan" }}
+                                            {{ request.use_annual_leave ? `Potong cuti tahunan · ${request.annual_leave_days} hari` : "Tidak memotong cuti tahunan" }}
                                         </Tag>
                                         <Tag :severity="payrollStatusSeverity(request.payroll_status)">
                                             Payroll: {{ payrollStatusLabel(request.payroll_status) }}
@@ -410,10 +410,10 @@ async function loadBalancePreview() {
                             </template>
                         </Column>
                         <Column field="total_days" header="Hari kerja" style="min-width: 100px" />
-                        <Column header="Cuti Tahunan" style="min-width: 140px">
+                        <Column header="Potong Cuti Tahunan" style="min-width: 180px">
                             <template #body="{ data }">
                                 <Tag :severity="data.use_annual_leave ? 'success' : 'secondary'">
-                                    {{ data.use_annual_leave ? `${data.annual_leave_days} hari` : "Tidak memakai" }}
+                                    {{ data.use_annual_leave ? `Ya · ${data.annual_leave_days} hari` : "Tidak" }}
                                 </Tag>
                             </template>
                         </Column>

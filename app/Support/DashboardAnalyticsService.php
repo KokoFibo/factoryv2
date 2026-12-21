@@ -65,15 +65,18 @@ class DashboardAnalyticsService
      */
     public function absenceRisk(): array
     {
-        $scope = $this->scope();
-
         return [
             'absenceRisk' => Cache::remember(
-                "dashboard:risk:absence:{$scope}:".today()->toDateString(),
+                $this->absenceRiskCacheKey(),
                 now()->addMinutes(2),
                 fn (): array => $this->metrics->absenceRisk(),
             ),
         ];
+    }
+
+    public function forgetAbsenceRisk(): void
+    {
+        Cache::forget($this->absenceRiskCacheKey());
     }
 
     /**
@@ -95,5 +98,10 @@ class DashboardAnalyticsService
     private function scope(): string
     {
         return $this->tenant->tenantCode() ?? 'all';
+    }
+
+    private function absenceRiskCacheKey(): string
+    {
+        return "dashboard:risk:absence:{$this->scope()}:".today()->toDateString();
     }
 }

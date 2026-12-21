@@ -199,12 +199,18 @@ function toggleCurrentPageSelection(event) {
     selectedEmployees.value = event.checked ? [...currentPageEmployees.value] : [];
 }
 
-async function loadEmployees() {
+async function loadEmployees(refresh = false) {
     loading.value = true;
     loadError.value = "";
 
     try {
-        const response = await fetch(route("admin.dashboard.data.absence-risk"), {
+        const url = new URL(route("admin.dashboard.data.absence-risk"), window.location.origin);
+
+        if (refresh) {
+            url.searchParams.set("refresh", "1");
+        }
+
+        const response = await fetch(url, {
             headers: {
                 Accept: "application/json",
                 "X-Requested-With": "XMLHttpRequest",
@@ -279,11 +285,12 @@ function terminateEmployee(employee, status) {
 
     router.post(route(routeName, { karyawan: employee.uuid }), {}, {
         preserveScroll: true,
+        preserveState: true,
         onSuccess: () => {
             selectedEmployees.value = selectedEmployees.value.filter(
                 (selected) => selected.uuid !== employee.uuid,
             );
-            void loadEmployees();
+            void loadEmployees(true);
         },
         onError: (errors) => {
             employmentActionError.value = errors.status_karyawan
@@ -310,6 +317,7 @@ function terminateSelectedEmployees(selected, status) {
         status,
     }, {
         preserveScroll: true,
+        preserveState: true,
         onSuccess: (responsePage) => {
             const failedIds = new Set(
                 responsePage.props.flash?.employment_bulk_feedback?.failed_items
@@ -319,7 +327,7 @@ function terminateSelectedEmployees(selected, status) {
             selectedEmployees.value = selectedEmployees.value.filter(
                 (employee) => failedIds.has(employee.uuid),
             );
-            void loadEmployees();
+            void loadEmployees(true);
         },
         onError: (errors) => {
             employmentActionError.value = Object.values(errors)[0]
