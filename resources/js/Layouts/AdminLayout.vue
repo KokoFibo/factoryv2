@@ -21,23 +21,23 @@ const currentTitle = computed(() => {
         "admin.guide.index": "Panduan",
         "admin.super-admin-dashboard.index": "Super Admin",
         "admin.senior-admin-dashboard.index": "Senior Admin",
-        "admin.employees.index": "Employees",
+        "admin.employees.index": "Karyawan",
         "admin.employees.create": "Tambah Karyawan",
         "admin.employees.edit": "Edit Karyawan",
         "admin.employees.show": "Detail Karyawan",
         "admin.employees.salary-adjustments.index": "Penyesuaian Gaji",
-        "admin.applicants.index": "Applicants",
-        "admin.applicants.show": "Detail Applicant",
-        "admin.attendance.index": "Attendance",
+        "admin.applicants.index": "Pelamar",
+        "admin.applicants.show": "Detail Pelamar",
+        "admin.attendance.index": "Absensi",
         "admin.holidays.index": "Hari Libur",
         "admin.leave-requests.index": "Cuti, Sakit & Izin",
         "admin.payroll-adjustments.index": "Bonus & Potongan",
         "admin.payroll.index": "Payroll",
-        "admin.payroll.show": "Payroll Detail",
-        "admin.reports.index": "Reports",
-        "admin.settings.index": "Settings",
-        "admin.users.index": "User Management",
-        "admin.developer-settings.index": "Developer Settings",
+        "admin.payroll.show": "Detail Payroll",
+        "admin.reports.index": "Laporan",
+        "admin.settings.index": "Pengaturan",
+        "admin.users.index": "Pengelolaan Pengguna",
+        "admin.developer-settings.index": "Pengaturan Developer",
         "profile.edit": "Profile",
     };
 
@@ -199,7 +199,7 @@ watch(
                     text
                     rounded
                     severity="secondary"
-                    class="lg:hidden"
+                    class="!h-11 !w-11 lg:hidden"
                     aria-label="Tutup sidebar"
                     @click="mobileOpen = false"
                 />
@@ -213,7 +213,7 @@ watch(
                 </span>
                 <span v-if="!collapsed" class="min-w-0">
                     <span class="block truncate text-xs font-semibold text-slate-600 dark:text-slate-300">{{ companyName }}</span>
-                    <span class="block text-[11px] text-slate-400 dark:text-slate-500">Secure workspace</span>
+                    <span class="block text-[11px] text-slate-500 dark:text-slate-400">Workspace aman</span>
                 </span>
             </div>
         </aside>
@@ -226,7 +226,7 @@ watch(
                         text
                         rounded
                         severity="secondary"
-                        class="lg:hidden"
+                        class="!h-11 !w-11 lg:hidden"
                         aria-label="Buka sidebar"
                         @click="mobileOpen = true"
                     />
@@ -252,11 +252,12 @@ watch(
                             text
                             rounded
                             severity="secondary"
+                            class="!h-11 !w-11"
                             aria-label="Ganti tema"
                             @click="toggleTheme"
                         />
                         <span class="mx-1 hidden h-6 w-px bg-slate-200 sm:block dark:bg-slate-800" />
-                        <Button text rounded class="p-1" aria-haspopup="true" aria-controls="user-menu" @click="toggleUserMenu">
+                        <Button text rounded class="!h-11 !min-w-11 !px-1.5" aria-haspopup="true" aria-controls="user-menu" @click="toggleUserMenu">
                             <span class="flex items-center gap-2">
                                 <Avatar :label="initial" shape="square" class="bg-slate-950 text-white dark:bg-white dark:text-slate-950" />
                                 <span class="hidden text-left sm:block">

@@ -79,16 +79,32 @@ function removePeriod(period) {
     });
 }
 
-function onPage(event) {
-    router.get(route("admin.payroll.index"), { page: event.page + 1 }, {
+function goToPage(page) {
+    router.get(route("admin.payroll.index"), { page }, {
         preserveState: true,
         preserveScroll: true,
         replace: true,
     });
 }
 
+function onPage(event) {
+    goToPage(event.page + 1);
+}
+
 function statusSeverity(status) {
     return { draft: "secondary", processed: "info", paid: "success" }[status] || "secondary";
+}
+
+function formatDate(value) {
+    if (!value) {
+        return "-";
+    }
+
+    return new Intl.DateTimeFormat("id-ID", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+    }).format(new Date(`${value}T00:00:00`));
 }
 </script>
 
@@ -100,7 +116,7 @@ function statusSeverity(status) {
             <PageHeader
                 title="Payroll"
                 description="Buat periode, hitung komponen gaji karyawan aktif, proses, lalu tandai pembayaran."
-                eyebrow="Payroll operations"
+                eyebrow="Operasi penggajian"
             >
                 <template #actions>
                     <Button v-if="canMutate" label="Buat periode" icon="pi pi-plus" severity="danger" :disabled="!canCreate" @click="openCreate" />
@@ -111,11 +127,11 @@ function statusSeverity(status) {
                 Belum ada karyawan aktif. Import atau aktifkan karyawan sebelum membuat periode payroll.
             </Message>
 
-            <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard label="Active Employees" :value="stats.activeEmployees.toLocaleString('id-ID')" description="Karyawan PKWT dan PKWTT" icon="pi pi-users" tone="brand" />
-                <StatCard label="Draft Periods" :value="stats.draftPeriods.toLocaleString('id-ID')" description="Belum diproses" icon="pi pi-file-edit" tone="amber" />
-                <StatCard label="Processed" :value="stats.processedPeriods.toLocaleString('id-ID')" description="Siap dibayarkan" icon="pi pi-check-circle" tone="sky" />
-                <StatCard label="Paid This Year" :value="currency.format(stats.paidThisYear)" description="Total net payroll" icon="pi pi-wallet" tone="emerald" />
+            <div class="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+                <StatCard label="Karyawan Aktif" :value="stats.activeEmployees.toLocaleString('id-ID')" description="PKWT dan PKWTT" icon="pi pi-users" tone="brand" />
+                <StatCard label="Periode Draft" :value="stats.draftPeriods.toLocaleString('id-ID')" description="Belum diproses" icon="pi pi-file-edit" tone="amber" />
+                <StatCard label="Diproses" :value="stats.processedPeriods.toLocaleString('id-ID')" description="Siap dibayarkan" icon="pi pi-check-circle" tone="sky" />
+                <StatCard label="Dibayar Tahun Ini" :value="currency.format(stats.paidThisYear)" description="Total bersih payroll" icon="pi pi-wallet" tone="emerald" />
             </div>
 
             <Card class="overflow-hidden border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
@@ -126,43 +142,133 @@ function statusSeverity(status) {
                     </div>
                 </template>
                 <template #content>
-                    <DataTable :value="periods.data" :paginator="true" :rows="periods.per_page" :total-records="periods.total" :first="(periods.current_page - 1) * periods.per_page" :lazy="true" @page="onPage">
-                        <template #empty>
-                            <EmptyState title="Belum ada periode payroll" description="Buat periode pertama setelah data karyawan tersedia." icon="pi pi-wallet" />
-                        </template>
-                        <Column field="name" header="Periode" style="min-width: 220px">
-                            <template #body="{ data }">
-                                <p class="font-semibold text-slate-900 dark:text-white">{{ data.name }}</p>
-                                <p class="mt-1 text-xs text-slate-400">{{ data.period_month }} · {{ data.items_count }} karyawan</p>
-                            </template>
-                        </Column>
-                        <Column header="Rentang" style="min-width: 190px">
-                            <template #body="{ data }">{{ data.start_date }} → {{ data.end_date }}</template>
-                        </Column>
-                        <Column field="pay_date" header="Bayar" style="min-width: 120px" />
-                        <Column header="Status" style="min-width: 110px">
-                            <template #body="{ data }"><Tag :severity="statusSeverity(data.status)">{{ data.status_label }}</Tag></template>
-                        </Column>
-                        <Column field="total_gross" header="Gross" style="min-width: 145px">
-                            <template #body="{ data }">{{ currency.format(data.total_gross) }}</template>
-                        </Column>
-                        <Column field="total_deductions" header="Deduction" style="min-width: 145px">
-                            <template #body="{ data }">{{ currency.format(data.total_deductions) }}</template>
-                        </Column>
-                        <Column field="total_net" header="Net" style="min-width: 145px">
-                            <template #body="{ data }"><span class="font-bold text-slate-900 dark:text-white">{{ currency.format(data.total_net) }}</span></template>
-                        </Column>
-                        <Column header="Aksi" style="width: 110px">
-                            <template #body="{ data }">
-                                <div class="flex justify-end gap-1">
-                                    <Link :href="route('admin.payroll.show', data.id)">
-                                        <Button icon="pi pi-eye" text rounded severity="secondary" aria-label="Lihat payroll" />
-                                    </Link>
-                                    <Button v-if="canMutate && data.status === 'draft'" icon="pi pi-trash" text rounded severity="danger" aria-label="Hapus payroll" @click="removePeriod(data)" />
+                    <div class="space-y-3 sm:hidden">
+                        <EmptyState
+                            v-if="!periods.data.length"
+                            title="Belum ada periode payroll"
+                            description="Buat periode pertama setelah data karyawan tersedia."
+                            icon="pi pi-wallet"
+                        />
+
+                        <template v-else>
+                            <article
+                                v-for="period in periods.data"
+                                :key="period.id"
+                                class="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                            >
+                                <div class="p-4">
+                                    <div class="flex items-start justify-between gap-3">
+                                        <div class="min-w-0">
+                                            <h3 class="break-words font-bold leading-6 text-slate-950 dark:text-white">{{ period.name }}</h3>
+                                            <p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
+                                                {{ period.period_month }} · {{ period.items_count }} karyawan
+                                            </p>
+                                        </div>
+                                        <Tag :severity="statusSeverity(period.status)">{{ period.status_label }}</Tag>
+                                    </div>
+
+                                    <dl class="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-950/40">
+                                        <div class="col-span-2">
+                                            <dt class="text-xs font-medium text-slate-500 dark:text-slate-400">Rentang</dt>
+                                            <dd class="mt-1 font-semibold text-slate-800 dark:text-slate-100">
+                                                {{ formatDate(period.start_date) }} – {{ formatDate(period.end_date) }}
+                                            </dd>
+                                        </div>
+                                        <div>
+                                            <dt class="text-xs font-medium text-slate-500 dark:text-slate-400">Tanggal bayar</dt>
+                                            <dd class="mt-1 font-semibold text-slate-800 dark:text-slate-100">{{ formatDate(period.pay_date) }}</dd>
+                                        </div>
+                                        <div>
+                                            <dt class="text-xs font-medium text-slate-500 dark:text-slate-400">Total bersih</dt>
+                                            <dd class="mt-1 break-words font-extrabold text-emerald-700 dark:text-emerald-300">{{ currency.format(period.total_net) }}</dd>
+                                        </div>
+                                    </dl>
                                 </div>
+
+                                <div class="flex items-center gap-2 border-t border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                                    <Link :href="route('admin.payroll.show', period.id)" class="min-w-0 flex-1">
+                                        <Button label="Lihat payroll" icon="pi pi-eye" severity="secondary" outlined class="h-11 w-full" />
+                                    </Link>
+                                    <Button
+                                        v-if="canMutate && period.status === 'draft'"
+                                        icon="pi pi-trash"
+                                        severity="danger"
+                                        outlined
+                                        class="!h-11 !w-11"
+                                        :aria-label="`Hapus ${period.name}`"
+                                        @click="removePeriod(period)"
+                                    />
+                                </div>
+                            </article>
+
+                            <div v-if="periods.last_page > 1" class="flex items-center justify-between gap-3 pt-1">
+                                <Button
+                                    label="Sebelumnya"
+                                    icon="pi pi-chevron-left"
+                                    size="small"
+                                    severity="secondary"
+                                    outlined
+                                    class="h-11"
+                                    :disabled="periods.current_page <= 1"
+                                    @click="goToPage(periods.current_page - 1)"
+                                />
+                                <span class="whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400">
+                                    {{ periods.current_page }} / {{ periods.last_page }}
+                                </span>
+                                <Button
+                                    label="Berikutnya"
+                                    icon="pi pi-chevron-right"
+                                    icon-pos="right"
+                                    size="small"
+                                    severity="secondary"
+                                    outlined
+                                    class="h-11"
+                                    :disabled="periods.current_page >= periods.last_page"
+                                    @click="goToPage(periods.current_page + 1)"
+                                />
+                            </div>
+                        </template>
+                    </div>
+
+                    <div class="hidden sm:block">
+                        <DataTable :value="periods.data" :paginator="true" :rows="periods.per_page" :total-records="periods.total" :first="(periods.current_page - 1) * periods.per_page" :lazy="true" @page="onPage">
+                            <template #empty>
+                                <EmptyState title="Belum ada periode payroll" description="Buat periode pertama setelah data karyawan tersedia." icon="pi pi-wallet" />
                             </template>
-                        </Column>
-                    </DataTable>
+                            <Column field="name" header="Periode" style="min-width: 220px">
+                                <template #body="{ data }">
+                                    <p class="font-semibold text-slate-900 dark:text-white">{{ data.name }}</p>
+                                    <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ data.period_month }} · {{ data.items_count }} karyawan</p>
+                                </template>
+                            </Column>
+                            <Column header="Rentang" style="min-width: 190px">
+                                <template #body="{ data }">{{ data.start_date }} → {{ data.end_date }}</template>
+                            </Column>
+                            <Column field="pay_date" header="Bayar" style="min-width: 120px" />
+                            <Column header="Status" style="min-width: 110px">
+                                <template #body="{ data }"><Tag :severity="statusSeverity(data.status)">{{ data.status_label }}</Tag></template>
+                            </Column>
+                            <Column field="total_gross" header="Bruto" style="min-width: 145px">
+                                <template #body="{ data }">{{ currency.format(data.total_gross) }}</template>
+                            </Column>
+                            <Column field="total_deductions" header="Potongan" style="min-width: 145px">
+                                <template #body="{ data }">{{ currency.format(data.total_deductions) }}</template>
+                            </Column>
+                            <Column field="total_net" header="Bersih" style="min-width: 145px">
+                                <template #body="{ data }"><span class="font-bold text-slate-900 dark:text-white">{{ currency.format(data.total_net) }}</span></template>
+                            </Column>
+                            <Column header="Aksi" style="width: 110px">
+                                <template #body="{ data }">
+                                    <div class="flex justify-end gap-1">
+                                        <Link :href="route('admin.payroll.show', data.id)">
+                                            <Button icon="pi pi-eye" text rounded severity="secondary" aria-label="Lihat payroll" />
+                                        </Link>
+                                        <Button v-if="canMutate && data.status === 'draft'" icon="pi pi-trash" text rounded severity="danger" aria-label="Hapus payroll" @click="removePeriod(data)" />
+                                    </div>
+                                </template>
+                            </Column>
+                        </DataTable>
+                    </div>
                 </template>
             </Card>
         </div>

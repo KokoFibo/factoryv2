@@ -119,7 +119,7 @@ class AppServiceProvider extends ServiceProvider
 
         Gate::define(
             'manage-users',
-            fn (User $user): bool => in_array((int) $user->role, [7, 8], true),
+            fn (User $user): bool => in_array((int) $user->role, [6, 7, 8], true),
         );
 
         Gate::define(

@@ -10,6 +10,8 @@ test('login screen can be rendered', function () {
 
 test('users can authenticate using the login screen', function () {
     $user = User::factory()->create();
+    $loginAt = now()->addMinute()->startOfSecond();
+    $this->travelTo($loginAt);
 
     $response = $this->post('/login', [
         'email' => $user->email,
@@ -18,6 +20,7 @@ test('users can authenticate using the login screen', function () {
 
     $this->assertAuthenticated();
     $response->assertRedirect(route('admin.dashboard', absolute: false));
+    expect($user->refresh()->last_login_at?->toDateTimeString())->toBe($loginAt->toDateTimeString());
 });
 
 test('users can not authenticate with invalid password', function () {
@@ -29,6 +32,7 @@ test('users can not authenticate with invalid password', function () {
     ]);
 
     $this->assertGuest();
+    expect($user->refresh()->last_login_at)->toBeNull();
 });
 
 test('users can logout', function () {

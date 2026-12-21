@@ -19,7 +19,7 @@ defineProps({
                 {{ description }}
             </p>
         </div>
-        <div v-if="$slots.actions" class="flex shrink-0 flex-wrap items-center gap-2">
+        <div v-if="$slots.actions" class="flex shrink-0 flex-wrap items-center gap-2 [&_button]:min-h-11 sm:[&_button]:min-h-0">
             <slot name="actions" />
         </div>
     </div>

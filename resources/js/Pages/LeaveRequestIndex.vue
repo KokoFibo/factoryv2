@@ -202,6 +202,20 @@ function typeSeverity(type) {
     }[type] || "secondary";
 }
 
+function payrollStatusLabel(status) {
+    return {
+        paid: "Dibayar",
+        partial: "Dibayar sebagian",
+    }[status] || "Tidak dibayar";
+}
+
+function payrollStatusSeverity(status) {
+    return {
+        paid: "success",
+        partial: "warn",
+    }[status] || "danger";
+}
+
 watch(
     () => [form.karyawan_id, form.starts_on, form.ends_on, form.type, form.use_annual_leave],
     () => loadBalancePreview(),
@@ -262,7 +276,7 @@ async function loadBalancePreview() {
             <PageHeader
                 title="Cuti, Sakit & Izin"
                 description="Input manual ketidakhadiran karyawan Non OS dan sinkronisasi ke attendance."
-                eyebrow="Employee absence"
+                eyebrow="Ketidakhadiran karyawan"
             >
                 <template #actions>
                     <div class="flex flex-wrap gap-2">
@@ -287,7 +301,93 @@ async function loadBalancePreview() {
                         <Button type="submit" label="Cari" icon="pi pi-search" />
                     </form>
 
-                    <DataTable :value="leaveRequests.data" scrollable>
+                    <div class="space-y-3 sm:hidden">
+                        <EmptyState
+                            v-if="!leaveRequests.data.length"
+                            title="Belum ada pengajuan"
+                            description="Tambahkan cuti, sakit, atau izin untuk karyawan bulanan."
+                            icon="pi pi-calendar-plus"
+                        />
+
+                        <template v-else>
+                            <article
+                                v-for="request in leaveRequests.data"
+                                :key="request.id"
+                                class="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                            >
+                                <div class="p-4">
+                                    <div class="flex items-start justify-between gap-3">
+                                        <div class="min-w-0">
+                                            <h3 class="break-words font-bold leading-6 text-slate-950 dark:text-white">
+                                                {{ request.employee.name }}
+                                            </h3>
+                                            <p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
+                                                {{ request.employee.nip }} · {{ request.employee.company || "Tanpa company" }}
+                                            </p>
+                                            <p class="mt-0.5 text-xs leading-5 text-slate-500 dark:text-slate-400">
+                                                {{ request.employee.department || "-" }} · {{ request.employee.position || "-" }}
+                                            </p>
+                                        </div>
+                                        <Tag :value="request.type_label" :severity="typeSeverity(request.type)" />
+                                    </div>
+
+                                    <div class="mt-4 rounded-xl bg-slate-50 p-3 dark:bg-slate-950/40">
+                                        <div class="flex items-start gap-3">
+                                            <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-slate-600 shadow-sm dark:bg-slate-900 dark:text-slate-300">
+                                                <i class="pi pi-calendar" />
+                                            </span>
+                                            <div class="min-w-0">
+                                                <p class="font-semibold leading-5 text-slate-900 dark:text-white">
+                                                    {{ formatDate(request.starts_on) }}
+                                                    <span v-if="request.starts_on !== request.ends_on">– {{ formatDate(request.ends_on) }}</span>
+                                                </p>
+                                                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                                    {{ request.total_days }} hari kerja
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="mt-3 flex flex-wrap gap-2">
+                                        <Tag :severity="request.use_annual_leave ? 'success' : 'secondary'">
+                                            {{ request.use_annual_leave ? `${request.annual_leave_days} hari cuti tahunan` : "Tidak memakai cuti tahunan" }}
+                                        </Tag>
+                                        <Tag :severity="payrollStatusSeverity(request.payroll_status)">
+                                            Payroll: {{ payrollStatusLabel(request.payroll_status) }}
+                                        </Tag>
+                                    </div>
+
+                                    <div v-if="request.reason || request.notes" class="mt-4 space-y-2">
+                                        <p v-if="request.reason" class="text-sm leading-6 text-slate-700 dark:text-slate-200">
+                                            {{ request.reason }}
+                                        </p>
+                                        <p v-if="request.notes" class="text-xs leading-5 text-slate-500 dark:text-slate-400">
+                                            {{ request.notes }}
+                                        </p>
+                                    </div>
+
+                                    <a
+                                        v-if="request.attachment_url"
+                                        :href="request.attachment_url"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-sky-200 px-3 text-sm font-semibold text-sky-700 dark:border-sky-500/30 dark:text-sky-300"
+                                    >
+                                        <i class="pi pi-paperclip" />
+                                        {{ request.attachment_name || "Lihat lampiran" }}
+                                    </a>
+                                </div>
+
+                                <div v-if="canManage" class="flex items-center gap-2 border-t border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                                    <Button label="Edit pengajuan" icon="pi pi-pencil" severity="secondary" outlined class="h-11 flex-1" @click="openEdit(request)" />
+                                    <Button icon="pi pi-trash" severity="danger" outlined class="!h-11 !w-11" :aria-label="`Hapus ${request.type_label} ${request.employee.name}`" @click="removeRequest(request)" />
+                                </div>
+                            </article>
+                        </template>
+                    </div>
+
+                    <div class="hidden sm:block">
+                        <DataTable :value="leaveRequests.data" scrollable>
                         <template #empty>
                             <EmptyState title="Belum ada pengajuan" description="Tambahkan Cuti, Sakit, atau Izin untuk karyawan bulanan." icon="pi pi-calendar-plus" />
                         </template>
@@ -358,7 +458,8 @@ async function loadBalancePreview() {
                                 </div>
                             </template>
                         </Column>
-                    </DataTable>
+                        </DataTable>
+                    </div>
 
                     <div v-if="leaveRequests.last_page > 1" class="mt-4 flex items-center justify-between gap-3">
                         <p class="text-xs text-slate-500">
