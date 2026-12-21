@@ -213,7 +213,7 @@ function canEditPayrollField(field) {
             <PageHeader
                 :title="editing ? 'Edit Karyawan' : 'Tambah Karyawan'"
                 description="Lengkapi data personal, penempatan, dan komponen penggajian karyawan."
-                eyebrow="Employee profile"
+                eyebrow="Profil karyawan"
             >
                 <template #actions>
                     <Link :href="route('admin.employees.index')">
@@ -614,18 +614,19 @@ function canEditPayrollField(field) {
                 editable
             />
 
-            <div class="sticky bottom-4 z-10 flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white/95 p-3 shadow-xl shadow-slate-950/5 backdrop-blur sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900/95">
-                <p class="px-2 text-xs text-slate-500 dark:text-slate-400">
+            <div class="sticky bottom-0 z-10 flex flex-col gap-3 rounded-t-2xl border border-x-0 border-b-0 border-slate-200/80 bg-white/95 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 shadow-xl shadow-slate-950/5 backdrop-blur sm:bottom-4 sm:flex-row sm:items-center sm:justify-between sm:rounded-2xl sm:border sm:px-3 sm:py-3 dark:border-slate-800 dark:bg-slate-900/95">
+                <p class="hidden px-2 text-xs text-slate-500 sm:block dark:text-slate-400">
                     Data wajib ditandai bintang merah. Nominal disimpan dalam Rupiah.
                 </p>
                 <div class="flex items-center justify-end gap-2">
                     <Link :href="route('admin.employees.index')">
-                        <Button type="button" label="Batal" severity="secondary" text />
+                        <Button type="button" label="Batal" severity="secondary" text class="h-11" />
                     </Link>
                     <Button
                         type="submit"
                         :label="editing ? 'Simpan Perubahan' : 'Simpan Karyawan'"
                         icon="pi pi-check"
+                        class="h-11"
                         :loading="form.processing"
                     />
                 </div>

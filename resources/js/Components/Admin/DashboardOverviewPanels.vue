@@ -151,7 +151,7 @@ async function refreshMonthlyEmployees() {
                 </h2>
             </div>
 
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            <div class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
                 <StatCard
                     label="Total Karyawan"
                     :value="stats.employees.toLocaleString('id-ID')"
@@ -181,6 +181,7 @@ async function refreshMonthlyEmployees() {
                     tone="amber"
                 />
                 <StatCard
+                    class="col-span-2 sm:col-span-1"
                     label="Blacklist"
                     :value="stats.blacklistedEmployees.toLocaleString('id-ID')"
                     description="Total status blacklist"

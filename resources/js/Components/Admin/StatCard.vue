@@ -19,17 +19,17 @@ const toneClasses = {
 </script>
 
 <template>
-    <Card class="h-full border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <Card class="h-full border border-slate-200/80 bg-white [&_.p-card-body]:!p-3 [&_.p-card-content]:!p-0 sm:[&_.p-card-body]:!p-5 dark:border-slate-800 dark:bg-slate-900">
         <template #content>
-            <div class="flex items-start justify-between gap-4">
+            <div class="flex items-start justify-between gap-2 sm:gap-4">
                 <div class="min-w-0">
-                    <p class="text-xs font-semibold uppercase tracking-[0.1em] text-slate-400 dark:text-slate-500">{{ label }}</p>
+                    <p class="text-[10px] font-semibold uppercase leading-4 tracking-[0.08em] text-slate-500 sm:text-xs sm:tracking-[0.1em] dark:text-slate-400">{{ label }}</p>
                     <Skeleton v-if="loading" width="7rem" height="2.25rem" class="mt-2" />
-                    <p v-else class="mt-2 text-3xl font-extrabold tracking-[-0.04em] text-slate-950 dark:text-white">{{ value }}</p>
-                    <p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">{{ description }}</p>
+                    <p v-else class="mt-1 break-words text-2xl font-extrabold leading-tight tracking-[-0.04em] text-slate-950 sm:mt-2 sm:text-3xl dark:text-white">{{ value }}</p>
+                    <p class="mt-1 text-[11px] leading-4 text-slate-500 sm:text-xs sm:leading-5 dark:text-slate-400">{{ description }}</p>
                 </div>
-                <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl" :class="toneClasses[tone]">
-                    <i :class="icon" class="text-lg" />
+                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-11 sm:w-11 sm:rounded-2xl" :class="toneClasses[tone]">
+                    <i :class="icon" class="text-base sm:text-lg" />
                 </span>
             </div>
         </template>

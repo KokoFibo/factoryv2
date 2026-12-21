@@ -41,10 +41,12 @@ const searchTimer = ref(null);
 const filtersExpanded = ref(false);
 const filters = reactive(normalizedFilterState(props.filters));
 const exportMenu = ref(null);
+const mobileActionMenu = ref(null);
 const specialExportDialog = ref(false);
 const incompleteDialog = ref(false);
 const bankAccountDialogVisible = ref(false);
 const notificationDialogVisible = ref(false);
+const aiSearchExpanded = ref(false);
 const incompleteCount = computed(() => props.incompleteEmployees.length);
 const visibleTableColumns = computed(() => props.extraColumns.filter(
     (column) => !column.sticky && !["employee-actions", "attendance-actions", "payroll-detail"].includes(column.type),
@@ -82,6 +84,56 @@ const years = Array.from(
 
 const exportMenuItems = computed(() => {
     const items = [];
+
+    if (canExport.value) {
+        items.push({
+            label: "Export Excel Karyawan",
+            icon: "pi pi-file-excel",
+            command: exportEmployees,
+        });
+    }
+
+    if (canExportKhusus.value) {
+        items.push({
+            label: "Export Data Khusus",
+            icon: "pi pi-file-export",
+            command: () => {
+                specialExportDialog.value = true;
+            },
+        });
+    }
+
+    return items;
+});
+
+const mobileActionMenuItems = computed(() => {
+    const items = [];
+
+    if (props.canSendNotifications) {
+        items.push({
+            label: "Kirim Notifikasi",
+            icon: "pi pi-send",
+            command: () => {
+                notificationDialogVisible.value = true;
+            },
+        });
+    }
+
+    if (props.canManageSalaryAdjustment) {
+        items.push({
+            label: "Penyesuaian Gaji",
+            icon: "pi pi-chart-line",
+            command: () => router.visit(route("admin.employees.salary-adjustments.index")),
+        });
+    }
+
+    items.push({
+        label: "Cek Nomor Rekening",
+        icon: "pi pi-credit-card",
+        command: () => {
+            bankAccountDialogVisible.value = true;
+        },
+    });
 
     if (canExport.value) {
         items.push({
@@ -200,11 +252,11 @@ function resetFilters() {
     load(true);
 }
 
-function onPage(event) {
+function goToPage(page, perPage = filters.perPage) {
     router.get(route("admin.employees.index"), {
         ...queryState(),
-        page: event.page + 1,
-        perPage: event.rows,
+        page,
+        perPage,
     }, {
         preserveState: true,
         preserveScroll: true,
@@ -216,6 +268,10 @@ function onPage(event) {
             loading.value = false;
         },
     });
+}
+
+function onPage(event) {
+    goToPage(event.page + 1, event.rows);
 }
 
 function onSort(event) {
@@ -371,6 +427,10 @@ function toggleExportMenu(event) {
     exportMenu.value.toggle(event);
 }
 
+function toggleMobileActionMenu(event) {
+    mobileActionMenu.value.toggle(event);
+}
+
 function submitSpecialExport() {
     const query = new URLSearchParams({
         semua_data: specialExport.semuaData ? "1" : "0",
@@ -416,14 +476,14 @@ function extraColumnLabel(data, column) {
 </script>
 
 <template>
-    <Head title="Employees" />
+    <Head title="Karyawan" />
 
     <AdminLayout>
         <div class="space-y-6">
             <PageHeader
-                title="Employees"
+                title="Karyawan"
                 description="Kelola data karyawan, struktur organisasi, dan informasi penggajian dalam satu tempat."
-                eyebrow="People operations"
+                eyebrow="Operasi SDM"
             >
                 <template #actions>
                     <Button
@@ -432,9 +492,10 @@ function extraColumnLabel(data, column) {
                         icon="pi pi-send"
                         severity="secondary"
                         outlined
+                        class="hidden sm:inline-flex"
                         @click="notificationDialogVisible = true"
                     />
-                    <Link v-if="canManageSalaryAdjustment" :href="route('admin.employees.salary-adjustments.index')">
+                    <Link v-if="canManageSalaryAdjustment" :href="route('admin.employees.salary-adjustments.index')" class="hidden sm:block">
                         <Button label="Penyesuaian Gaji" icon="pi pi-chart-line" severity="secondary" outlined />
                     </Link>
                     <Button
@@ -442,6 +503,7 @@ function extraColumnLabel(data, column) {
                         icon="pi pi-credit-card"
                         severity="secondary"
                         outlined
+                        class="hidden sm:inline-flex"
                         @click="bankAccountDialogVisible = true"
                     />
                     <Button
@@ -453,9 +515,22 @@ function extraColumnLabel(data, column) {
                         outlined
                         aria-haspopup="true"
                         aria-controls="employee-export-menu"
+                        class="hidden sm:inline-flex"
                         @click="toggleExportMenu"
                     />
                     <Menu id="employee-export-menu" ref="exportMenu" :model="exportMenuItems" popup />
+                    <Button
+                        v-if="mobileActionMenuItems.length"
+                        label="Lainnya"
+                        icon="pi pi-ellipsis-h"
+                        severity="secondary"
+                        outlined
+                        class="sm:hidden"
+                        aria-haspopup="true"
+                        aria-controls="employee-mobile-action-menu"
+                        @click="toggleMobileActionMenu"
+                    />
+                    <Menu id="employee-mobile-action-menu" ref="mobileActionMenu" :model="mobileActionMenuItems" popup />
                     <Link v-if="canMutate" :href="route('admin.employees.create')">
                         <Button label="Tambah Karyawan" icon="pi pi-plus" />
                     </Link>
@@ -562,22 +637,41 @@ function extraColumnLabel(data, column) {
                     <div class="mt-5 border-t border-slate-200 pt-5 dark:border-slate-800">
                         <div class="mb-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                             <div>
-                                <p class="text-sm font-bold text-slate-900 dark:text-white">AI Search Employee</p>
+                                <p class="text-sm font-bold text-slate-900 dark:text-white">Pencarian Karyawan dengan AI</p>
                                 <p class="text-xs text-slate-500 dark:text-slate-400">
-                                    Tekan Enter atau Search. Hasil akan menggantikan tabel di halaman ini.
+                                    Tekan Enter atau Cari. Hasil akan menggantikan daftar di halaman ini.
                                 </p>
                             </div>
-                            <Button
-                                v-if="aiResult"
-                                label="Kembali ke daftar normal"
-                                icon="pi pi-times"
-                                size="small"
-                                text
-                                severity="secondary"
-                                @click="clearAiSearch"
-                            />
+                            <div class="flex items-center gap-1">
+                                <Button
+                                    v-if="aiResult"
+                                    label="Kembali ke daftar normal"
+                                    icon="pi pi-times"
+                                    size="small"
+                                    text
+                                    severity="secondary"
+                                    @click="clearAiSearch"
+                                />
+                                <Button
+                                    type="button"
+                                    :label="aiSearchExpanded || aiResult ? 'Tutup pencarian AI' : 'Cari dengan AI'"
+                                    :icon="aiSearchExpanded || aiResult ? 'pi pi-chevron-up' : 'pi pi-sparkles'"
+                                    size="small"
+                                    severity="secondary"
+                                    outlined
+                                    class="sm:hidden"
+                                    :aria-expanded="aiSearchExpanded || Boolean(aiResult)"
+                                    aria-controls="employee-ai-search"
+                                    @click="aiSearchExpanded = !aiSearchExpanded"
+                                />
+                            </div>
                         </div>
-                        <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="submitAiSearch">
+                        <form
+                            id="employee-ai-search"
+                            class="gap-2 sm:flex sm:flex-row"
+                            :class="aiSearchExpanded || aiResult ? 'flex flex-col' : 'hidden'"
+                            @submit.prevent="submitAiSearch"
+                        >
                             <div class="relative flex-1">
                                 <i class="pi pi-sparkles absolute left-3 top-1/2 -translate-y-1/2 text-brand-500" />
                                 <InputText
@@ -588,7 +682,7 @@ function extraColumnLabel(data, column) {
                             </div>
                             <Button
                                 type="submit"
-                                label="Search"
+                                label="Cari"
                                 icon="pi pi-search"
                                 class="h-11 w-full sm:w-auto"
                                 :loading="aiLoading"
@@ -616,7 +710,7 @@ function extraColumnLabel(data, column) {
                         <div>
                             <div class="flex flex-wrap items-center gap-2">
                                 <h2 class="text-base font-bold text-slate-950 dark:text-white">
-                                    {{ aiResult ? "Hasil AI Search Employee" : "Daftar Karyawan" }}
+                                    {{ aiResult ? "Hasil Pencarian AI" : "Daftar Karyawan" }}
                                 </h2>
                                 <Button
                                     v-if="incompleteCount"
@@ -644,6 +738,139 @@ function extraColumnLabel(data, column) {
                     </div>
                 </template>
                 <template #content>
+                    <div v-if="!aiResult" class="space-y-3 sm:hidden">
+                        <template v-if="loading">
+                            <Skeleton v-for="index in 3" :key="`employee-mobile-skeleton-${index}`" height="9.5rem" border-radius="1rem" />
+                        </template>
+
+                        <template v-else-if="karyawans.data.length">
+                            <article
+                                v-for="employee in karyawans.data"
+                                :key="employee.uuid"
+                                class="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                            >
+                                <div class="p-4">
+                                    <div class="flex items-start justify-between gap-3">
+                                        <div class="min-w-0 flex-1">
+                                            <p class="font-mono text-xs font-semibold tracking-wide text-slate-500 dark:text-slate-400">
+                                                {{ employee.nip || "-" }}
+                                            </p>
+                                            <Link
+                                                :href="route('admin.employees.show', { karyawan: employee.uuid })"
+                                                class="mt-1 block break-words text-base font-bold leading-6"
+                                                :class="employee.is_incomplete
+                                                    ? 'text-red-700 dark:text-red-300'
+                                                    : 'text-slate-950 dark:text-white'"
+                                            >
+                                                {{ employee.nama || "-" }}
+                                            </Link>
+                                            <p class="mt-1 break-all text-xs leading-5 text-slate-500 dark:text-slate-400">
+                                                {{ employee.email || "Email belum tersedia" }}
+                                            </p>
+                                        </div>
+                                        <Tag :severity="employeeStatusSeverity(employee.status)">
+                                            {{ employee.status_label || "Tanpa status" }}
+                                        </Tag>
+                                    </div>
+
+                                    <div class="mt-3 flex flex-wrap gap-2">
+                                        <Tag v-if="employee.is_incomplete" severity="danger" icon="pi pi-exclamation-triangle">
+                                            Data belum lengkap
+                                        </Tag>
+                                        <span
+                                            v-if="employee.company"
+                                            class="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                                        >
+                                            <i class="pi pi-building text-[11px]" />
+                                            {{ employee.company }}
+                                        </span>
+                                    </div>
+
+                                    <p class="mt-3 text-sm leading-5 text-slate-600 dark:text-slate-300">
+                                        {{ [employee.department, employee.jabatan].filter(Boolean).join(" · ") || "Penempatan belum tersedia" }}
+                                    </p>
+                                </div>
+
+                                <div class="flex items-center gap-2 border-t border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                                    <Link
+                                        :href="route('admin.employees.show', { karyawan: employee.uuid })"
+                                        class="min-w-0 flex-1"
+                                    >
+                                        <Button label="Lihat detail" icon="pi pi-eye" severity="secondary" outlined class="h-11 w-full" />
+                                    </Link>
+                                    <Button
+                                        v-if="normalizedWhatsAppNumber(employee.hp)"
+                                        icon="pi pi-whatsapp"
+                                        severity="success"
+                                        outlined
+                                        class="!h-11 !w-11"
+                                        :aria-label="`Hubungi ${employee.nama} melalui WhatsApp`"
+                                        @click="openWhatsApp(employee.hp)"
+                                    />
+                                    <Button
+                                        v-if="canPrintIdCard"
+                                        icon="pi pi-id-card"
+                                        severity="secondary"
+                                        outlined
+                                        class="!h-11 !w-11"
+                                        :aria-label="`Cetak ID Card ${employee.nama}`"
+                                        @click="printIdCard(employee)"
+                                    />
+                                    <Link v-if="canMutate" :href="route('admin.employees.edit', { karyawan: employee.uuid })">
+                                        <Button icon="pi pi-pencil" severity="secondary" outlined class="!h-11 !w-11" :aria-label="`Edit ${employee.nama}`" />
+                                    </Link>
+                                    <Button
+                                        v-if="canDeleteEmployee"
+                                        icon="pi pi-trash"
+                                        severity="danger"
+                                        outlined
+                                        class="!h-11 !w-11"
+                                        :aria-label="`Hapus ${employee.nama}`"
+                                        @click="deleteEmployee(employee)"
+                                    />
+                                </div>
+                            </article>
+
+                            <div v-if="karyawans.last_page > 1" class="flex items-center justify-between gap-3 pt-1">
+                                <Button
+                                    label="Sebelumnya"
+                                    icon="pi pi-chevron-left"
+                                    size="small"
+                                    severity="secondary"
+                                    outlined
+                                    class="h-11"
+                                    :disabled="karyawans.current_page <= 1"
+                                    @click="goToPage(karyawans.current_page - 1)"
+                                />
+                                <span class="whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400">
+                                    {{ karyawans.current_page }} / {{ karyawans.last_page }}
+                                </span>
+                                <Button
+                                    label="Berikutnya"
+                                    icon="pi pi-chevron-right"
+                                    icon-pos="right"
+                                    size="small"
+                                    severity="secondary"
+                                    outlined
+                                    class="h-11"
+                                    :disabled="karyawans.current_page >= karyawans.last_page"
+                                    @click="goToPage(karyawans.current_page + 1)"
+                                />
+                            </div>
+                        </template>
+
+                        <div
+                            v-else
+                            class="rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center dark:border-slate-700"
+                        >
+                            <i class="pi pi-inbox text-3xl text-slate-400 dark:text-slate-500" />
+                            <h3 class="mt-3 text-sm font-bold text-slate-900 dark:text-white">Belum ada data karyawan</h3>
+                            <p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
+                                Ubah filter atau tambahkan karyawan baru.
+                            </p>
+                        </div>
+                    </div>
+
                     <DataTable
                         v-if="aiResult"
                         :value="aiResult.rows"
@@ -696,7 +923,7 @@ function extraColumnLabel(data, column) {
                         removable-sort
                         scrollable
                         scroll-height="620px"
-                        class="text-sm"
+                        class="hidden text-sm sm:block"
                         @page="onPage"
                         @sort="onSort"
                     >

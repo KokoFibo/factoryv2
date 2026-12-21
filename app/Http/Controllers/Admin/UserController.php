@@ -14,10 +14,21 @@ use Inertia\Response;
 
 class UserController extends Controller
 {
+    private const LAST_LOGIN_DEVELOPER_ONLY_EMAILS = [
+        'admin@gmail.com',
+        'kokonacci@gmail.com',
+        'manager@gmail.com',
+        'senior@gmail.com',
+        'super@gmail.com',
+        'supervisor@gmail.com',
+    ];
+
     public function index(Request $request): Response
     {
         Gate::authorize('manage-users');
         $actor = $request->user();
+        $canViewLastLogin = in_array((int) $actor->role, [6, 7, 8], true);
+        $viewerIsDeveloper = (int) $actor->role === User::ROLE_DEVELOPER;
 
         $search = trim((string) $request->query('search', ''));
         $role = (string) $request->query('role', '');
@@ -35,21 +46,39 @@ class UserController extends Controller
             ->orderBy('name')
             ->paginate(15)
             ->withQueryString()
-            ->through(fn (User $user): array => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'username' => $user->username,
-                'role' => $user->role,
-                'role_name' => $user->assignedRole?->name,
-                'language' => $user->language,
-                'email_verified' => $user->email_verified_at !== null,
-                'is_current_user' => $request->user()->is($user),
-                'can_manage' => $actor->canManageUser($user),
-            ]);
+            ->through(function (User $user) use ($request, $actor, $canViewLastLogin, $viewerIsDeveloper): array {
+                $row = [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'username' => $user->username,
+                    'role' => $user->role,
+                    'role_name' => $user->assignedRole?->name,
+                    'language' => $user->language,
+                    'email_verified' => $user->email_verified_at !== null,
+                    'is_current_user' => $request->user()->is($user),
+                    'can_manage' => $actor->canManageUser($user),
+                ];
+
+                if ($canViewLastLogin) {
+                    $isRestrictedEmail = in_array(
+                        mb_strtolower(trim((string) $user->email)),
+                        self::LAST_LOGIN_DEVELOPER_ONLY_EMAILS,
+                        true,
+                    );
+                    $canDisplayLastLogin = $viewerIsDeveloper || ! $isRestrictedEmail;
+
+                    if ($canDisplayLastLogin) {
+                        $row['last_login_at'] = $user->last_login_at?->toIso8601String();
+                    }
+                }
+
+                return $row;
+            });
 
         return Inertia::render('Users/Index', [
             'users' => $users,
+            'canViewLastLogin' => $canViewLastLogin,
             'filters' => [
                 'search' => $search,
                 'role' => $role,

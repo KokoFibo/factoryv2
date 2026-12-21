@@ -24,7 +24,7 @@ function submit() {
 
 <template>
     <GuestLayout>
-        <Head title="Sign in" />
+        <Head title="Masuk" />
 
         <Card class="overflow-hidden border border-white/70 bg-white/90 shadow-[0_30px_80px_-30px_rgba(15,23,42,0.35)] backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/90">
             <template #content>
@@ -34,10 +34,10 @@ function submit() {
                             <i class="pi pi-lock text-lg" />
                         </span>
                         <h2 class="mt-5 text-2xl font-extrabold leading-tight tracking-[-0.02em] text-slate-950 dark:text-white">
-                            Welcome back
+                            Selamat datang kembali
                         </h2>
                         <p class="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">
-                            Sign in with your registered internal account.
+                            Masuk menggunakan akun internal yang sudah terdaftar.
                         </p>
                     </div>
 
@@ -61,7 +61,7 @@ function submit() {
                                     v-model="form.email"
                                     type="email"
                                     class="h-12 w-full pl-11"
-                                    placeholder="name@company.com"
+                                    placeholder="nama@perusahaan.com"
                                     autocomplete="username"
                                     autofocus
                                     required
@@ -74,13 +74,13 @@ function submit() {
 
                         <div>
                             <div class="mb-2 flex items-center justify-between gap-3">
-                                <label for="password" class="text-xs font-bold text-slate-700 dark:text-slate-300">Password</label>
+                                <label for="password" class="text-xs font-bold text-slate-700 dark:text-slate-300">Kata sandi</label>
                                 <Link
                                     v-if="canResetPassword"
                                     :href="route('password.request')"
                                     class="text-xs font-bold text-red-600 hover:text-red-700 dark:text-red-300"
                                 >
-                                    Forgot password?
+                                    Lupa kata sandi?
                                 </Link>
                             </div>
                             <div class="relative">
@@ -90,7 +90,7 @@ function submit() {
                                     v-model="form.password"
                                     :type="showPassword ? 'text' : 'password'"
                                     class="h-12 w-full px-11"
-                                    placeholder="Enter your password"
+                                    placeholder="Masukkan kata sandi"
                                     autocomplete="current-password"
                                     required
                                 />
@@ -101,7 +101,7 @@ function submit() {
                                     rounded
                                     severity="secondary"
                                     class="!absolute right-1.5 top-1/2 -translate-y-1/2"
-                                    :aria-label="showPassword ? 'Hide password' : 'Show password'"
+                                    :aria-label="showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'"
                                     @click="showPassword = !showPassword"
                                 />
                             </div>
@@ -112,12 +112,12 @@ function submit() {
 
                         <label class="flex cursor-pointer items-center gap-2.5 text-sm text-slate-600 dark:text-slate-300">
                             <Checkbox v-model="form.remember" binary />
-                            Remember this device
+                            Ingat perangkat ini
                         </label>
 
                         <Button
                             type="submit"
-                            label="Sign in to workspace"
+                            label="Masuk ke workspace"
                             icon="pi pi-arrow-right"
                             icon-pos="right"
                             class="h-12 w-full"
@@ -129,7 +129,7 @@ function submit() {
                     <div class="mt-7 flex items-start gap-3 rounded-2xl border border-slate-200/80 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950/50">
                         <i class="pi pi-shield mt-0.5 text-sm text-slate-400" />
                         <p class="text-[11px] leading-5 text-slate-500 dark:text-slate-400">
-                            Access is logged for security purposes. Do not share your credentials or open this page on public devices.
+                            Akses dicatat untuk keamanan. Jangan bagikan kredensial atau membuka halaman ini di perangkat publik.
                         </p>
                     </div>
                 </div>

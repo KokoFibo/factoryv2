@@ -13,6 +13,7 @@ const props = defineProps({
     filters: { type: Object, required: true },
     roles: { type: Array, required: true },
     stats: { type: Object, required: true },
+    canViewLastLogin: { type: Boolean, default: false },
 });
 
 const confirm = useConfirm();
@@ -27,6 +28,10 @@ const form = useForm({
     language: "Id",
     password: "",
     password_confirmation: "",
+});
+const lastLoginFormatter = new Intl.DateTimeFormat("id-ID", {
+    dateStyle: "medium",
+    timeStyle: "short",
 });
 
 function load() {
@@ -106,6 +111,10 @@ function onPage(event) {
 function roleSeverity(role) {
     return { 8: "danger", 7: "warn", 6: "info", 5: "success", 4: "secondary", 3: "secondary" }[role] || "secondary";
 }
+
+function formatLastLogin(value) {
+    return lastLoginFormatter.format(new Date(value));
+}
 </script>
 
 <template>
@@ -172,6 +181,17 @@ function roleSeverity(role) {
                         <Column header="Status Email" style="min-width: 130px">
                             <template #body="{ data }">
                                 <Tag :severity="data.email_verified ? 'success' : 'warn'">{{ data.email_verified ? "Verified" : "Unverified" }}</Tag>
+                            </template>
+                        </Column>
+                        <Column v-if="canViewLastLogin" header="Login Terakhir" style="min-width: 180px">
+                            <template #body="{ data }">
+                                <template v-if="data.last_login_at !== undefined">
+                                    <span v-if="data.last_login_at" class="whitespace-nowrap font-medium text-slate-700 dark:text-slate-200">
+                                        {{ formatLastLogin(data.last_login_at) }}
+                                    </span>
+                                    <span v-else class="text-xs text-slate-500 dark:text-slate-400">Belum tercatat</span>
+                                </template>
+                                <span v-else class="text-slate-400 dark:text-slate-500">-</span>
                             </template>
                         </Column>
                         <Column field="language" header="Bahasa" style="min-width: 90px" />

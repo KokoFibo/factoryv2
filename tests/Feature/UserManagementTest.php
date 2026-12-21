@@ -15,6 +15,7 @@ test('user management is available to privileged roles', function (int $role) {
             ->has('users.data')
             ->has('roles'));
 })->with([
+    'senior admin' => [6],
     'super admin' => [7],
     'developer' => [8],
 ]);
@@ -27,14 +28,13 @@ test('user management forbids admin roles below privileged level', function (int
     'supervisor' => [3],
     'manager' => [4],
     'admin' => [5],
-    'senior admin' => [6],
 ]);
 
-test('privileged user can create update and delete an internal user', function () {
+test('privileged user can create update and delete an internal user', function (int $actorRole) {
     $this->seed(RoleSeeder::class);
-    $developer = User::factory()->create(['role' => 8]);
+    $actor = User::factory()->create(['role' => $actorRole]);
 
-    $this->actingAs($developer)
+    $this->actingAs($actor)
         ->post('/admin/users', [
             'name' => 'Internal Admin',
             'email' => 'internal@example.com',
@@ -52,28 +52,32 @@ test('privileged user can create update and delete an internal user', function (
         ->and($user->email_verified_at)->not->toBeNull()
         ->and($user->must_change_password)->toBeTrue();
 
-    $this->actingAs($developer)
+    $this->actingAs($actor)
         ->put(route('admin.users.update', $user), [
-            'name' => 'Internal Senior Admin',
+            'name' => 'Internal Super Admin',
             'email' => 'internal@example.com',
             'username' => 7001,
-            'role' => 6,
+            'role' => 7,
             'language' => 'En',
             'password' => '',
             'password_confirmation' => '',
         ])
         ->assertRedirect();
 
-    expect($user->refresh()->name)->toBe('Internal Senior Admin')
-        ->and($user->role)->toBe(6)
+    expect($user->refresh()->name)->toBe('Internal Super Admin')
+        ->and($user->role)->toBe(7)
         ->and($user->language)->toBe('En');
 
-    $this->actingAs($developer)
+    $this->actingAs($actor)
         ->delete(route('admin.users.destroy', $user))
         ->assertRedirect();
 
     $this->assertModelMissing($user);
-});
+})->with([
+    'senior admin' => [6],
+    'super admin' => [7],
+    'developer' => [8],
+]);
 
 test('privileged user cannot delete their own account from user management', function () {
     $developer = User::factory()->create(['role' => 8]);
@@ -178,6 +182,111 @@ test('developer can assign the developer role', function () {
         'role' => 8,
     ]);
 });
+
+test('senior admin cannot modify or delete a developer account', function () {
+    $seniorAdmin = User::factory()->create(['role' => 6]);
+    $developer = User::factory()->create(['role' => 8]);
+
+    $this->actingAs($seniorAdmin)
+        ->put(route('admin.users.update', $developer), [
+            'name' => 'Changed Developer',
+            'email' => $developer->email,
+            'username' => $developer->username,
+            'role' => 7,
+            'language' => $developer->language,
+            'password' => '',
+            'password_confirmation' => '',
+        ])
+        ->assertForbidden();
+
+    $this->actingAs($seniorAdmin)
+        ->delete(route('admin.users.destroy', $developer))
+        ->assertForbidden();
+
+    expect($developer->refresh())
+        ->name->not->toBe('Changed Developer')
+        ->role->toBe(8);
+});
+
+test('developer can see restricted last login data for the six configured emails', function () {
+    $developer = User::factory()->create(['role' => 8, 'email' => 'developer.viewer@example.com']);
+    $restrictedAccounts = [
+        'admin@gmail.com' => 5,
+        'kokonacci@gmail.com' => 8,
+        'manager@gmail.com' => 4,
+        'senior@gmail.com' => 6,
+        'super@gmail.com' => 7,
+        'supervisor@gmail.com' => 3,
+    ];
+    $generalAdmin = User::factory()->create(['role' => 5, 'email' => 'general.admin@example.com']);
+    $generalManager = User::factory()->create(['role' => 4, 'email' => 'general.manager@example.com']);
+    $restrictedLoginAt = now()->subDay()->startOfSecond();
+    $generalLoginAt = now()->subHours(2)->startOfSecond();
+
+    foreach ($restrictedAccounts as $email => $role) {
+        $user = User::factory()->create(['email' => $email, 'role' => $role]);
+        $user->forceFill(['last_login_at' => $restrictedLoginAt])->save();
+    }
+
+    $generalAdmin->forceFill(['last_login_at' => $generalLoginAt])->save();
+    $generalManager->forceFill(['last_login_at' => $generalLoginAt])->save();
+
+    $response = $this->actingAs($developer)->get('/admin/users');
+
+    $response->assertOk();
+    $rows = collect($response->viewData('page')['props']['users']['data'])->keyBy('email');
+    foreach (array_keys($restrictedAccounts) as $email) {
+        expect($rows[$email])->toHaveKey('last_login_at')
+            ->and($rows[$email]['last_login_at'])->toBe($restrictedLoginAt->toIso8601String());
+    }
+
+    expect($rows['general.admin@example.com'])->toHaveKey('last_login_at')
+        ->and($rows['general.admin@example.com']['last_login_at'])->toBe($generalLoginAt->toIso8601String());
+    expect($rows['general.manager@example.com'])->toHaveKey('last_login_at')
+        ->and($rows['general.manager@example.com']['last_login_at'])->toBe($generalLoginAt->toIso8601String());
+});
+
+test('non developer user managers cannot see restricted last login data', function (int $viewerRole) {
+    $viewer = User::factory()->create(['role' => $viewerRole]);
+    $restrictedAccounts = [
+        'admin@gmail.com' => 5,
+        'kokonacci@gmail.com' => 8,
+        'manager@gmail.com' => 4,
+        'senior@gmail.com' => 6,
+        'super@gmail.com' => 7,
+        'supervisor@gmail.com' => 3,
+    ];
+    $generalSeniorAdmin = User::factory()->create(['role' => 6, 'email' => 'general.senior@example.com']);
+    $generalAdmin = User::factory()->create(['role' => 5, 'email' => 'general.admin@example.com']);
+    $generalSupervisor = User::factory()->create(['role' => 3, 'email' => 'general.supervisor@example.com']);
+    $loginAt = now()->subHour()->startOfSecond();
+
+    foreach ($restrictedAccounts as $email => $role) {
+        $user = User::factory()->create(['email' => $email, 'role' => $role]);
+        $user->forceFill(['last_login_at' => $loginAt])->save();
+    }
+
+    $generalSeniorAdmin->forceFill(['last_login_at' => $loginAt])->save();
+    $generalAdmin->forceFill(['last_login_at' => $loginAt])->save();
+    $generalSupervisor->forceFill(['last_login_at' => $loginAt])->save();
+
+    $response = $this->actingAs($viewer)->get('/admin/users');
+
+    $response->assertOk();
+    $rows = collect($response->viewData('page')['props']['users']['data'])->keyBy('email');
+
+    foreach (array_keys($restrictedAccounts) as $email) {
+        expect($rows[$email])->not->toHaveKey('last_login_at');
+    }
+
+    expect($rows['general.senior@example.com'])->toHaveKey('last_login_at')
+        ->and($rows['general.senior@example.com']['last_login_at'])->toBe($loginAt->toIso8601String());
+    expect($rows['general.admin@example.com'])->toHaveKey('last_login_at');
+    expect($rows['general.supervisor@example.com'])->toHaveKey('last_login_at');
+})->with([
+    'senior admin' => [6],
+    'super admin' => [7],
+]);
 
 test('registration route remains removed', function () {
     $this->get('/register')->assertNotFound();

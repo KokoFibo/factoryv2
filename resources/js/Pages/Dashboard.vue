@@ -21,7 +21,7 @@ defineProps({
             <PageHeader
                 title="Dashboard"
                 description="Pantau ringkasan karyawan, pendidikan, dan aktivitas bulanan dari satu tempat."
-                eyebrow="Operations overview"
+                eyebrow="Ringkasan operasional"
             >
                 <template #actions>
                     <Tag severity="secondary" class="h-10 border border-slate-200 bg-white px-3.5 dark:border-slate-800 dark:bg-slate-900">

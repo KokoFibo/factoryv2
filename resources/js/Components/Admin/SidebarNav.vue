@@ -33,18 +33,18 @@ const navigation = computed(() => {
     if (page.props.auth?.can?.managePayroll) {
         items.push(
             {
-                label: "Employees",
+                label: "Karyawan",
                 routeName: "admin.employees.index",
                 routePattern: "admin.employees.*",
                 icon: "pi pi-users",
             },
             {
-                label: "Applicant",
+                label: "Pelamar",
                 routeName: "admin.applicants.index",
                 routePattern: "admin.applicants.*",
                 icon: "pi pi-id-card",
             },
-            { label: "Attendance", routeName: "admin.attendance.index", icon: "pi pi-clock" },
+            { label: "Absensi", routeName: "admin.attendance.index", icon: "pi pi-clock" },
             {
                 label: "Hari Libur",
                 routeName: "admin.holidays.index",
@@ -76,16 +76,16 @@ const navigation = computed(() => {
     }
 
     if (page.props.auth?.can?.payrollReports) {
-        items.push({ label: "Reports", routeName: "admin.reports.index", icon: "pi pi-chart-bar" });
+        items.push({ label: "Laporan", routeName: "admin.reports.index", icon: "pi pi-chart-bar" });
     }
 
     if (page.props.auth?.can?.managePayroll) {
-        items.push({ label: "Settings", routeName: "admin.settings.index", icon: "pi pi-cog" });
+        items.push({ label: "Pengaturan", routeName: "admin.settings.index", icon: "pi pi-cog" });
     }
 
     if (page.props.auth?.can?.manageUsers) {
         items.push({
-            label: "Users",
+            label: "Pengguna",
             routeName: "admin.users.index",
             icon: "pi pi-user-edit",
         });
@@ -120,7 +120,7 @@ const isActive = (item) => (
             :href="route(item.routeName)"
             prefetch
             :class="[
-                'group relative flex h-10 items-center rounded-xl text-[13px] font-semibold transition',
+                'group relative flex h-11 items-center rounded-xl text-[13px] font-semibold transition lg:h-10',
                 collapsed ? 'justify-center px-0' : 'gap-3 px-3',
                 item.hasNotification
                     ? isActive(item)
