@@ -250,18 +250,21 @@ test('developer can bulk assign leave manager and supervisor to all active emplo
     ));
 });
 
-test('developer can replace all destination employees from source', function () {
+test('developer can synchronize destination employees from source without deleting related data', function () {
     $developer = User::factory()->create(['role' => 8]);
     $result = [
         'statistics' => [
             'source_rows' => 3,
-            'deleted_rows' => 2,
-            'inserted' => 3,
-            'updated' => 0,
+            'deleted_rows' => 0,
+            'inserted' => 1,
+            'updated' => 2,
+            'retained_target_only' => 1,
             'emails_cleared' => 0,
             'accounts_cleared' => 0,
             'directorates_cleared' => 0,
-            'iuran_air_adjustments_created' => 4,
+            'iuran_air_adjustments_created' => 1,
+            'iuran_air_adjustments_updated' => 2,
+            'iuran_air_adjustments_deactivated' => 1,
         ],
         'reference_data' => [],
     ];
@@ -275,9 +278,11 @@ test('developer can replace all destination employees from source', function () 
         ->assertRedirect(route('admin.developer-settings.index', ['resource' => 'companies']))
         ->assertSessionHas('migration_result', $result)
         ->assertSessionHas('toast', fn (array $toast): bool => $toast['type'] === 'success'
-            && str_contains($toast['message'], '2 data lama dihapus')
-            && str_contains($toast['message'], '3 data karyawan source')
-            && str_contains($toast['message'], '4 potongan Iuran Air recurring'));
+            && $toast['title'] === 'Sinkronisasi karyawan selesai'
+            && str_contains($toast['message'], '1 karyawan baru ditambahkan')
+            && str_contains($toast['message'], '2 karyawan diperbarui')
+            && str_contains($toast['message'], '1 data target-only dipertahankan')
+            && str_contains($toast['message'], 'Tidak ada data karyawan, attendance, atau payroll yang dihapus'));
 });
 
 test('non developers cannot replace destination employees', function () {

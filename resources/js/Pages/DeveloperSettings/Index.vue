@@ -354,11 +354,11 @@ function copyEmployees() {
     }
 
     confirm.require({
-        message: `Semua karyawan di database target akan dihapus permanen terlebih dahulu. Attendance dan payroll item yang terhubung juga akan terhapus karena cascade. Setelah itu seluruh karyawan dari ${sourceDatabaseLabel.value} disalin ulang. Hanya nilai iuran air dari source yang otomatis dipindahkan ke Bonus & Potongan sebagai potongan recurring tanpa batas waktu.`,
-        header: "Ganti seluruh data karyawan?",
+        message: `Data karyawan akan disinkronkan berdasarkan NIP dari ${sourceDatabaseLabel.value}. Karyawan baru ditambahkan, karyawan yang sudah ada diperbarui tanpa dihapus, dan data target yang tidak ada di source tetap dipertahankan. Attendance, payroll item, bonus/potongan manual, serta riwayat penerapannya tidak dihapus. Iuran Air source disinkronkan ke Bonus & Potongan; nilai nol atau karyawan nonaktif hanya menonaktifkan adjustment otomatis tanpa menghapus riwayat.`,
+        header: "Sinkronkan data karyawan?",
         icon: "pi pi-database",
         rejectLabel: "Batal",
-        acceptLabel: "Hapus & Copy",
+        acceptLabel: "Sinkronkan",
         accept: () => {
             copying.value = true;
             router.post(route("admin.developer-settings.copy"), {}, {

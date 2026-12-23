@@ -77,6 +77,15 @@ export function buildAdminNavigation(page) {
         });
     }
 
+    if (can.accessPayrollHistory) {
+        payrollItems.push({
+            label: "Payroll Historis",
+            routeName: "admin.payroll-history.index",
+            routePattern: "admin.payroll-history.*",
+            icon: "pi pi-history",
+        });
+    }
+
     if (can.payrollReports) {
         payrollItems.push({
             label: "Laporan",

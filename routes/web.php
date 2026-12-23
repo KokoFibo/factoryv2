@@ -20,6 +20,7 @@ use App\Http\Controllers\Admin\EmployeeDocumentCopyController;
 use App\Http\Controllers\Admin\EmployeeNotificationController;
 use App\Http\Controllers\Admin\GuideController;
 use App\Http\Controllers\Admin\LeaveRequestController;
+use App\Http\Controllers\Admin\LegacyPayrollController;
 use App\Http\Controllers\Admin\MasterDataController;
 use App\Http\Controllers\Admin\NationalHolidayController;
 use App\Http\Controllers\Admin\PayrollAdjustmentController;
@@ -229,6 +230,22 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
         Route::post('/{payrollPeriod}/pay', [PayrollController::class, 'markPaid'])->name('pay');
         Route::delete('/{payrollPeriod}', [PayrollController::class, 'destroy'])->name('destroy');
     });
+
+    Route::middleware('can:access-payroll-history')
+        ->prefix('payroll-history')
+        ->name('payroll-history.')
+        ->group(function (): void {
+            Route::get('/', [LegacyPayrollController::class, 'index'])->name('index');
+            Route::post('/import', [LegacyPayrollController::class, 'store'])->name('import');
+            Route::get('/export/pph21', [LegacyPayrollController::class, 'exportPph21'])
+                ->name('export-pph21');
+            Route::get('/{legacyPayrollBatch}', [LegacyPayrollController::class, 'show'])
+                ->whereNumber('legacyPayrollBatch')
+                ->name('show');
+            Route::get('/{legacyPayrollBatch}/export', [LegacyPayrollController::class, 'exportBatch'])
+                ->whereNumber('legacyPayrollBatch')
+                ->name('export');
+        });
 
     Route::get('/reports', ReportController::class)
         ->middleware('can:access-payroll-reports')

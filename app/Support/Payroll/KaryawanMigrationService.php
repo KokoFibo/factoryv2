@@ -288,26 +288,46 @@ class KaryawanMigrationService
 
         return DB::transaction(function () use ($onProgress, $sourceTable, $totalRows): array {
             $existingKaryawans = DB::table(self::TargetTable)
-                ->get(['uuid', 'nip']);
+                ->lockForUpdate()
+                ->get(['id', 'uuid', 'nip', 'email', 'nomor_rekening_hash']);
 
             $existingByNip = $existingKaryawans
                 ->keyBy(fn (object $karyawan): int => (int) $karyawan->nip)
                 ->all();
-            $deletedRows = DB::table(self::TargetTable)->delete();
+            $emailOwners = [];
+            $accountOwners = [];
+
+            foreach ($existingKaryawans as $existingKaryawan) {
+                $email = trim((string) ($existingKaryawan->email ?? ''));
+                $accountHash = trim((string) ($existingKaryawan->nomor_rekening_hash ?? ''));
+
+                if ($email !== '') {
+                    $emailOwners[Str::lower($email)] = (int) $existingKaryawan->nip;
+                }
+
+                if ($accountHash !== '') {
+                    $accountOwners[Str::lower($accountHash)] = (int) $existingKaryawan->nip;
+                }
+            }
+
             $referenceData = $this->synchronizeReferenceData();
             $legacyAdjustmentVariableIds = $this->ensureLegacyPayrollAdjustmentVariables();
             $legacyAdjustmentDate = now()->toDateString();
             $seenEmails = [];
             $seenAccounts = [];
+            $matchedExistingNips = [];
             $statistics = [
                 'source_rows' => 0,
-                'deleted_rows' => $deletedRows,
+                'deleted_rows' => 0,
                 'inserted' => 0,
                 'updated' => 0,
+                'retained_target_only' => 0,
                 'emails_cleared' => 0,
                 'accounts_cleared' => 0,
                 'directorates_cleared' => 0,
                 'iuran_air_adjustments_created' => 0,
+                'iuran_air_adjustments_updated' => 0,
+                'iuran_air_adjustments_deactivated' => 0,
             ];
             $processedRows = 0;
 
@@ -325,14 +345,18 @@ class KaryawanMigrationService
                     &$statistics,
                     &$seenEmails,
                     &$seenAccounts,
+                    &$matchedExistingNips,
                     $existingByNip,
+                    $emailOwners,
+                    $accountOwners,
                     $referenceData,
                     $legacyAdjustmentVariableIds,
                     $legacyAdjustmentDate,
                     $totalRows,
                     $onProgress,
                 ): void {
-                    $payload = [];
+                    $insertPayload = [];
+                    $updatePayload = [];
                     $legacyAdjustmentSources = [];
 
                     foreach ($sourceKaryawans as $sourceKaryawan) {
@@ -348,14 +372,14 @@ class KaryawanMigrationService
                         $row['email'] = $this->resolveUniqueValue(
                             value: $source['email'] ?? null,
                             nip: $nip,
-                            owners: [],
+                            owners: $emailOwners,
                             seen: $seenEmails,
                         );
                         $account = $this->stringOrNull($source['nomor_rekening'] ?? null);
                         $row['nomor_rekening_hash'] = $this->resolveUniqueValue(
                             value: karyawan_blind_index($account),
                             nip: $nip,
-                            owners: [],
+                            owners: $accountOwners,
                             seen: $seenAccounts,
                         );
                         $row['nomor_rekening'] = $row['nomor_rekening_hash'] === null ? null : $account;
@@ -372,44 +396,55 @@ class KaryawanMigrationService
                             $statistics['directorates_cleared']++;
                         }
 
-                        $statistics['inserted']++;
-                        $payload[] = $this->prepareSensitiveFields($row);
+                        $preparedRow = $this->prepareSensitiveFields($row);
+
+                        if ($existing !== null) {
+                            $statistics['updated']++;
+                            $matchedExistingNips[$nip] = true;
+                            $updatePayload[] = [
+                                'id' => (int) $existing->id,
+                                ...$preparedRow,
+                            ];
+                        } else {
+                            $statistics['inserted']++;
+                            $insertPayload[] = $preparedRow;
+                        }
+
                         $legacyAdjustmentSources[$nip] = $source;
                     }
 
                     $processedRows += count($sourceKaryawans);
 
-                    if ($payload !== []) {
-                        DB::table(self::TargetTable)->insert($payload);
+                    if ($insertPayload !== []) {
+                        DB::table(self::TargetTable)->insert($insertPayload);
+                    }
+
+                    if ($updatePayload !== []) {
+                        $updateColumns = array_values(array_diff(
+                            array_keys($updatePayload[0]),
+                            ['id', 'uuid', 'created_at'],
+                        ));
+                        DB::table(self::TargetTable)->upsert(
+                            $updatePayload,
+                            ['id'],
+                            $updateColumns,
+                        );
                     }
 
                     if ($legacyAdjustmentSources !== []) {
                         $targetIdsByNip = DB::table(self::TargetTable)
                             ->whereIn('nip', array_keys($legacyAdjustmentSources))
-                            ->pluck('id', 'nip');
-                        $adjustmentPayload = [];
-
-                        foreach ($legacyAdjustmentSources as $nip => $source) {
-                            $targetId = (int) ($targetIdsByNip[$nip] ?? 0);
-
-                            if ($targetId === 0) {
-                                continue;
-                            }
-
-                            foreach ($this->legacyAdjustmentRows(
-                                $source,
-                                $targetId,
-                                $legacyAdjustmentVariableIds,
-                                $legacyAdjustmentDate,
-                            ) as $adjustmentRow) {
-                                $adjustmentPayload[] = $adjustmentRow;
-                            }
-                        }
-
-                        if ($adjustmentPayload !== []) {
-                            DB::table('payroll_adjustments')->insert($adjustmentPayload);
-                            $statistics['iuran_air_adjustments_created'] += count($adjustmentPayload);
-                        }
+                            ->pluck('id', 'nip')
+                            ->all();
+                        $adjustmentCounts = $this->synchronizeLegacyAdjustments(
+                            sourceRowsByNip: $legacyAdjustmentSources,
+                            targetIdsByNip: $targetIdsByNip,
+                            variableIds: $legacyAdjustmentVariableIds,
+                            effectiveDate: $legacyAdjustmentDate,
+                        );
+                        $statistics['iuran_air_adjustments_created'] += $adjustmentCounts['created'];
+                        $statistics['iuran_air_adjustments_updated'] += $adjustmentCounts['updated'];
+                        $statistics['iuran_air_adjustments_deactivated'] += $adjustmentCounts['deactivated'];
                     }
 
                     $onProgress?->__invoke(
@@ -419,6 +454,10 @@ class KaryawanMigrationService
                         'Menyalin dan menyimpan data karyawan',
                     );
                 }, self::LegacySourceNipField, self::LegacySourceNipField);
+            $statistics['retained_target_only'] = max(
+                0,
+                count($existingByNip) - count($matchedExistingNips),
+            );
 
             return [
                 'statistics' => $statistics,
@@ -696,6 +735,115 @@ class KaryawanMigrationService
         }
 
         return $rows;
+    }
+
+    /**
+     * @param  array<int|string, array<string, mixed>>  $sourceRowsByNip
+     * @param  array<int|string, int>  $targetIdsByNip
+     * @param  array<string, int>  $variableIds
+     * @return array{created: int, updated: int, deactivated: int}
+     */
+    public function synchronizeLegacyAdjustments(
+        array $sourceRowsByNip,
+        array $targetIdsByNip,
+        array $variableIds,
+        ?string $effectiveDate = null,
+    ): array {
+        $effectiveDate ??= now()->toDateString();
+        $timestamp = now()->toDateTimeString();
+        $targetIds = collect($targetIdsByNip)
+            ->map(fn (mixed $id): int => (int) $id)
+            ->filter(fn (int $id): bool => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+        $counts = [
+            'created' => 0,
+            'updated' => 0,
+            'deactivated' => 0,
+        ];
+
+        if ($targetIds === []) {
+            return $counts;
+        }
+
+        $existingAdjustments = DB::table('payroll_adjustments')
+            ->where('source_type', self::LegacyAdjustmentSourceType)
+            ->whereIn('source_id', $targetIds)
+            ->get()
+            ->keyBy(fn (object $adjustment): string => $adjustment->source_id.'|'.$adjustment->source_field);
+        $createdRows = [];
+
+        foreach ($sourceRowsByNip as $nip => $sourceRow) {
+            $targetId = (int) ($targetIdsByNip[$nip] ?? 0);
+
+            if ($targetId === 0) {
+                continue;
+            }
+
+            $desiredRows = collect($this->legacyAdjustmentRows(
+                (array) $sourceRow,
+                $targetId,
+                $variableIds,
+                $effectiveDate,
+            ))->keyBy('source_field');
+            $existingForEmployee = $existingAdjustments
+                ->filter(fn (object $adjustment): bool => (int) $adjustment->source_id === $targetId);
+
+            foreach ($existingForEmployee as $existingAdjustment) {
+                if (
+                    $desiredRows->has($existingAdjustment->source_field)
+                    || ! (bool) $existingAdjustment->is_active
+                ) {
+                    continue;
+                }
+
+                DB::table('payroll_adjustments')
+                    ->where('id', $existingAdjustment->id)
+                    ->update([
+                        'is_active' => false,
+                        'updated_at' => $timestamp,
+                    ]);
+                $counts['deactivated']++;
+            }
+
+            foreach ($desiredRows as $sourceField => $desiredRow) {
+                $existingAdjustment = $existingAdjustments->get($targetId.'|'.$sourceField);
+
+                if ($existingAdjustment === null) {
+                    $createdRows[] = $desiredRow;
+                    $counts['created']++;
+
+                    continue;
+                }
+
+                $update = $desiredRow;
+                unset(
+                    $update['karyawan_id'],
+                    $update['source_type'],
+                    $update['source_id'],
+                    $update['source_field'],
+                    $update['created_at'],
+                    $update['created_by'],
+                    $update['updated_by'],
+                );
+
+                if ((bool) $existingAdjustment->is_active) {
+                    unset($update['start_date']);
+                }
+
+                DB::table('payroll_adjustments')
+                    ->where('id', $existingAdjustment->id)
+                    ->update($update);
+                $counts['updated']++;
+            }
+        }
+
+        if ($createdRows !== []) {
+            DB::table('payroll_adjustments')->insert($createdRows);
+        }
+
+        return $counts;
     }
 
     public function sourceDatabase(): string
