@@ -288,7 +288,7 @@ const allModuleGuides = [
             "Gunakan panduan Jadwal Kerja Developer dan Pengecualian Kalender di bawah untuk mengubah jadwal periode khusus.",
             "Gunakan Bersihkan Presensi hanya setelah memastikan bulan dan cakupan data yang akan dihapus.",
         ],
-        note: "Menu ini hanya untuk Developer. Copy Karyawan dan Ganti 5 tabel dapat menghapus data target secara permanen, termasuk data terkait. Pastikan backup sebelum menjalankan proses.",
+        note: "Menu ini hanya untuk Developer. Copy Karyawan menyinkronkan data berdasarkan NIP tanpa menghapus karyawan, attendance, payroll item, atau bonus/potongan. Ganti 5 tabel tetap menghapus master data target secara permanen. Pastikan backup sebelum menjalankan proses.",
     },
     {
         minimumRole: 8,

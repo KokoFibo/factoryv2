@@ -52,6 +52,7 @@ class HandleInertiaRequests extends Middleware
                     'mutationLocked' => $request->user() ? app(MutationLock::class)->locked() : false,
                     'managePayroll' => $request->user()?->can('manage-payroll') ?? false,
                     'accessPayroll' => $request->user()?->can('access-payroll') ?? false,
+                    'accessPayrollHistory' => $request->user()?->can('access-payroll-history') ?? false,
                     'payrollReports' => $request->user()?->can('access-payroll-reports') ?? false,
                     'manageUsers' => $request->user()?->can('manage-users') ?? false,
                     'exportEmployees' => $request->user()?->can('export-employees') ?? false,

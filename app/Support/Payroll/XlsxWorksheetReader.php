@@ -30,6 +30,38 @@ class XlsxWorksheetReader
             $archive->close();
         }
 
+        return $this->parseRows($worksheetXml, $sharedStrings);
+    }
+
+    /**
+     * @return array<int, array<int, mixed>>
+     */
+    public function rowsFromSheet(string $path, string $sheetName): array
+    {
+        $archive = new ZipArchive;
+
+        if ($archive->open($path) !== true) {
+            throw new RuntimeException('File bukan workbook XLSX yang valid.');
+        }
+
+        try {
+            $worksheetXml = $this->worksheetXmlBySheetName($archive, $sheetName);
+            $sharedStrings = $this->sharedStrings(
+                $archive->getFromName('xl/sharedStrings.xml') ?: null,
+            );
+        } finally {
+            $archive->close();
+        }
+
+        return $this->parseRows($worksheetXml, $sharedStrings);
+    }
+
+    /**
+     * @param  list<string>  $sharedStrings
+     * @return array<int, array<int, mixed>>
+     */
+    private function parseRows(string $worksheetXml, array $sharedStrings): array
+    {
         $document = $this->xmlDocument($worksheetXml);
         $xpath = new DOMXPath($document);
         $rows = [];
@@ -71,6 +103,79 @@ class XlsxWorksheetReader
         ksort($rows);
 
         return $rows;
+    }
+
+    private function worksheetXmlBySheetName(ZipArchive $archive, string $sheetName): string
+    {
+        $workbookXml = $archive->getFromName('xl/workbook.xml');
+        $relationshipsXml = $archive->getFromName('xl/_rels/workbook.xml.rels');
+
+        if ($workbookXml === false || $relationshipsXml === false) {
+            throw new RuntimeException('Struktur workbook XLSX tidak lengkap.');
+        }
+
+        $workbookXpath = new DOMXPath($this->xmlDocument($workbookXml));
+        $relationshipId = null;
+
+        foreach (
+            $workbookXpath->query(
+                '/*[local-name()="workbook"]/*[local-name()="sheets"]/*[local-name()="sheet"]',
+            ) as $sheetNode
+        ) {
+            if (! $sheetNode instanceof DOMElement || $sheetNode->getAttribute('name') !== $sheetName) {
+                continue;
+            }
+
+            foreach ($sheetNode->attributes as $attribute) {
+                if ($attribute->localName === 'id') {
+                    $relationshipId = $attribute->value;
+
+                    break;
+                }
+            }
+
+            break;
+        }
+
+        if ($relationshipId === null) {
+            throw new RuntimeException("Sheet {$sheetName} tidak ditemukan pada workbook.");
+        }
+
+        $relationshipsXpath = new DOMXPath($this->xmlDocument($relationshipsXml));
+        $target = null;
+
+        foreach (
+            $relationshipsXpath->query(
+                '/*[local-name()="Relationships"]/*[local-name()="Relationship"]',
+            ) as $relationshipNode
+        ) {
+            if (
+                $relationshipNode instanceof DOMElement
+                && $relationshipNode->getAttribute('Id') === $relationshipId
+            ) {
+                $target = $relationshipNode->getAttribute('Target');
+
+                break;
+            }
+        }
+
+        if ($target === null || trim($target) === '') {
+            throw new RuntimeException("Worksheet untuk sheet {$sheetName} tidak ditemukan.");
+        }
+
+        $target = ltrim($target, '/');
+
+        if (! str_starts_with($target, 'xl/')) {
+            $target = 'xl/'.$target;
+        }
+
+        $worksheetXml = $archive->getFromName($target);
+
+        if ($worksheetXml === false) {
+            throw new RuntimeException("Worksheet untuk sheet {$sheetName} tidak dapat dibaca.");
+        }
+
+        return $worksheetXml;
     }
 
     private function firstWorksheetXml(ZipArchive $archive): string

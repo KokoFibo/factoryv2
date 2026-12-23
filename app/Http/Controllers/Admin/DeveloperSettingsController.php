@@ -898,19 +898,31 @@ class DeveloperSettingsController extends Controller
             $iuranAirAdjustmentsCreated = (int) (
                 $result['statistics']['iuran_air_adjustments_created'] ?? 0
             );
+            $iuranAirAdjustmentsUpdated = (int) (
+                $result['statistics']['iuran_air_adjustments_updated'] ?? 0
+            );
+            $iuranAirAdjustmentsDeactivated = (int) (
+                $result['statistics']['iuran_air_adjustments_deactivated'] ?? 0
+            );
 
             return redirect()
                 ->route('admin.developer-settings.index', ['resource' => 'companies'])
                 ->with('migration_result', $result)
                 ->with('toast', [
                     'type' => 'success',
-                    'title' => 'Copy karyawan selesai',
-                    'message' => $result['statistics']['deleted_rows']
-                        .' data lama dihapus dan '
-                        .$result['statistics']['inserted']
-                        .' data karyawan source berhasil disalin. '
+                    'title' => 'Sinkronisasi karyawan selesai',
+                    'message' => $result['statistics']['inserted']
+                        .' karyawan baru ditambahkan, '
+                        .$result['statistics']['updated']
+                        .' karyawan diperbarui, dan '
+                        .($result['statistics']['retained_target_only'] ?? 0)
+                        .' data target-only dipertahankan. '
                         .$iuranAirAdjustmentsCreated
-                        .' potongan Iuran Air recurring dipindahkan ke Bonus & Potongan.',
+                        .' Iuran Air baru, '
+                        .$iuranAirAdjustmentsUpdated
+                        .' disinkronkan, dan '
+                        .$iuranAirAdjustmentsDeactivated
+                        .' dinonaktifkan. Tidak ada data karyawan, attendance, atau payroll yang dihapus.',
                 ]);
         } catch (Throwable $exception) {
             report($exception);
