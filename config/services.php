@@ -48,6 +48,10 @@ return [
         'timeout' => (int) env('PRESENSI_INTERNAL_TIMEOUT', 30),
     ],
 
+    'presensi_migration' => [
+        'token' => env('PRESENSI_MIGRATION_TOKEN'),
+    ],
+
     'attendance_api' => [
         'secret' => env('ATTENDANCE_SHARED_SECRET'),
         'source_uuid' => env('PRESENSI_API_SOURCE_UUID'),

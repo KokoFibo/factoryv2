@@ -176,10 +176,19 @@ class AttendanceAnomalyScanner
         $scheduleFirstPunch = $firstIn
             ?? $this->parseTime($attendanceDate, $record->expected_check_in)
             ?? $attendanceDate->setTime(8, 0);
+        $checkoutReference = $firstIn === null
+            && $firstOut === null
+            && $secondIn !== null
+            && $secondOut !== null
+            && $overtimeIn === null
+            && $overtimeOut === null
+                ? $secondOut
+                : null;
         $schedule = $this->scheduleResolver->resolve(
             $record->karyawan,
             $attendanceDate,
             $scheduleFirstPunch,
+            $checkoutReference,
         );
         $context = $this->scheduleContext($schedule);
         $anomalies = [];

@@ -63,6 +63,11 @@ class AppServiceProvider extends ServiceProvider
         );
 
         Gate::define(
+            'use-employee-migration',
+            fn (User $user): bool => in_array((int) $user->role, [5, 6, 7, 8], true),
+        );
+
+        Gate::define(
             'access-super-admin-dashboard',
             fn (User $user): bool => in_array((int) $user->role, [7, 8], true),
         );

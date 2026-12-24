@@ -520,10 +520,18 @@ class AttendanceDatabaseImportService
         $lastPunch = $presentPunches === []
             ? null
             : $presentPunches[array_key_last($presentPunches)]['punched_at'];
+        $checkoutReference = ! isset($slotPunches['first_in'])
+            && ! isset($slotPunches['first_out'])
+            && isset($slotPunches['second_in'], $slotPunches['second_out'])
+            && ! isset($slotPunches['overtime_in'])
+            && ! isset($slotPunches['overtime_out'])
+                ? $slotPunches['second_out']['punched_at']
+                : null;
         $schedule = $this->scheduleResolver->resolve(
             $employee,
             $date,
             $firstPunch,
+            $checkoutReference,
         );
         $requiredPunchCount = $this->policySettings->minimumPunchCount(
             $employee,

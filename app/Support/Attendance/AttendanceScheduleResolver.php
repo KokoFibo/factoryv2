@@ -21,6 +21,7 @@ class AttendanceScheduleResolver
         Karyawan $karyawan,
         CarbonImmutable $attendanceDate,
         CarbonImmutable $firstPunch,
+        ?CarbonImmutable $checkoutReference = null,
     ): AttendanceSchedule {
         $profile = $this->profileFor($karyawan);
         $calendarOverride = $this->calendarOverrideResolver?->findFor(
@@ -63,6 +64,7 @@ class AttendanceScheduleResolver
         if ($hasOverrideWorkSchedules) {
             $regularWorkSchedules = [];
             $effectiveCheckIns = [];
+            $effectiveCheckOuts = [];
 
             foreach (['day', 'night'] as $candidateShift) {
                 $regularWorkSchedules[$candidateShift] = $regularScheduleResolver->findFor(
@@ -77,6 +79,9 @@ class AttendanceScheduleResolver
                 $effectiveCheckIns[$candidateShift] = $overrideWorkSchedules[$candidateShift]?->check_in
                     ?? $regularWorkSchedules[$candidateShift]?->check_in
                     ?? data_get($profileConfig, "days.{$dayKey}.{$candidateShift}.check_in");
+                $effectiveCheckOuts[$candidateShift] = $overrideWorkSchedules[$candidateShift]?->check_out
+                    ?? $regularWorkSchedules[$candidateShift]?->check_out
+                    ?? data_get($profileConfig, "days.{$dayKey}.{$candidateShift}.check_out");
             }
 
             $shift = $this->closestShift(
@@ -84,6 +89,8 @@ class AttendanceScheduleResolver
                 $dayKey,
                 $firstPunch,
                 $effectiveCheckIns,
+                $checkoutReference,
+                $effectiveCheckOuts,
             );
             $overrideWorkSchedule = $overrideWorkSchedules[$shift] ?? null;
             $regularSchedule = $regularWorkSchedules[$shift] ?? null;
@@ -96,9 +103,16 @@ class AttendanceScheduleResolver
                 $karyawan->company_id,
                 $karyawan->directorate_id,
                 $karyawan->department_id,
+                $checkoutReference,
             );
             $shift = $closestRegularSchedule?->shift
-                ?? $this->closestShift($profileConfig, $dayKey, $firstPunch);
+                ?? $this->closestShift(
+                    $profileConfig,
+                    $dayKey,
+                    $firstPunch,
+                    [],
+                    $checkoutReference,
+                );
             $regularSchedule = $closestRegularSchedule?->shift === $shift
                 ? $closestRegularSchedule
                 : $regularScheduleResolver->findFor(
@@ -379,22 +393,31 @@ class AttendanceScheduleResolver
         string $dayKey,
         CarbonImmutable $firstPunch,
         array $checkIns = [],
+        ?CarbonImmutable $checkoutReference = null,
+        array $checkOuts = [],
     ): string {
         $firstPunchMinutes = ($firstPunch->hour * 60) + $firstPunch->minute;
+        $checkoutReferenceMinutes = $checkoutReference === null
+            ? null
+            : ($checkoutReference->hour * 60) + $checkoutReference->minute;
         $closestShift = 'day';
         $closestDistance = null;
 
         foreach (['day', 'night'] as $shift) {
-            $checkIn = $checkIns[$shift]
-                ?? data_get($profileConfig, "days.{$dayKey}.{$shift}.check_in");
+            $time = $checkoutReferenceMinutes === null
+                ? ($checkIns[$shift]
+                    ?? data_get($profileConfig, "days.{$dayKey}.{$shift}.check_in"))
+                : ($checkOuts[$shift]
+                    ?? data_get($profileConfig, "days.{$dayKey}.{$shift}.check_out"));
 
-            if (! is_string($checkIn)) {
+            if (! is_string($time)) {
                 continue;
             }
 
-            [$hour, $minute] = array_map('intval', explode(':', $checkIn, 2));
-            $checkInMinutes = ($hour * 60) + $minute;
-            $distance = abs($firstPunchMinutes - $checkInMinutes);
+            [$hour, $minute] = array_map('intval', explode(':', $time, 2));
+            $timeMinutes = ($hour * 60) + $minute;
+            $referenceMinutes = $checkoutReferenceMinutes ?? $firstPunchMinutes;
+            $distance = abs($referenceMinutes - $timeMinutes);
 
             // Compare on a 24-hour circle so shifts crossing midnight remain valid.
             $distance = min($distance, 1440 - $distance);

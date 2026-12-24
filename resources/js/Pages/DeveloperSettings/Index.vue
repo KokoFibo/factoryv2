@@ -86,6 +86,7 @@ const applicationSettingsForm = useForm({
     company_name: props.applicationSettings.company_name,
     jp_salary_cap: props.applicationSettings.jp_salary_cap,
     jkk_company_rate: props.applicationSettings.jkk_company_rate,
+    employee_migration_enabled: Boolean(props.applicationSettings.employee_migration_enabled),
 });
 const employeeIdCardForm = useForm({
     enabled: Boolean(props.employeeIdCardEnabled),
@@ -505,6 +506,15 @@ function copyMasterData() {
                                 input-class="w-full"
                             />
                         </FormField>
+                        <div class="lg:col-span-3 flex items-center justify-between gap-4 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+                            <div>
+                                <p class="text-sm font-semibold text-slate-900 dark:text-white">Aktifkan Migrasi Karyawan</p>
+                                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                    Jika aktif, role 5–8 dapat memigrasikan dan membatalkan migrasi karyawan.
+                                </p>
+                            </div>
+                            <ToggleSwitch v-model="applicationSettingsForm.employee_migration_enabled" />
+                        </div>
                         <div class="lg:col-span-3 flex justify-end">
                             <Button type="submit" label="Simpan parameter" icon="pi pi-check" severity="primary" :loading="applicationSettingsForm.processing" />
                         </div>
