@@ -53,4 +53,9 @@ class CalendarOverride extends Model
     {
         return $this->hasMany(AttendanceRecord::class);
     }
+
+    public function workSchedules(): HasMany
+    {
+        return $this->hasMany(CalendarOverrideWorkSchedule::class);
+    }
 }

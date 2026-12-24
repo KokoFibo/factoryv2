@@ -173,6 +173,7 @@ class DeveloperSettingsController extends Controller
                 'company:id,name',
                 'directorate:id,name',
                 'department:id,name',
+                'workSchedules',
                 'breaks',
             ])
             ->orderBy('starts_on')
@@ -292,16 +293,19 @@ class DeveloperSettingsController extends Controller
             ->map(fn (CalendarOverride $override): array => [
                 'id' => $override->id,
                 'company_id' => $override->company_id,
-                'company_name' => $override->company?->name,
+                'company_name' => $override->company?->name
+                    ?? ($override->company_id === null ? 'Semua company' : null),
                 'directorate_id' => $override->directorate_id,
                 'directorate_name' => $override->directorate?->name,
                 'department_id' => $override->department_id,
                 'department_name' => $override->department?->name,
-                'scope_label' => collect([
-                    $override->company?->name,
-                    $override->directorate?->name,
-                    $override->department?->name,
-                ])->filter()->implode(' / '),
+                'scope_label' => $override->company_id === null
+                    ? 'Semua company'
+                    : collect([
+                        $override->company?->name,
+                        $override->directorate?->name,
+                        $override->department?->name,
+                    ])->filter()->implode(' / '),
                 'calendar_date' => $override->calendar_date->toDateString(),
                 'name' => $override->name,
                 'is_holiday_pay' => $override->is_holiday_pay,
@@ -309,6 +313,7 @@ class DeveloperSettingsController extends Controller
                 'schedule_day_type_label' => $override->schedule_day_type
                     ? (CalendarOverride::DAY_TYPES[$override->schedule_day_type] ?? $override->schedule_day_type)
                     : null,
+                'has_work_schedule_override' => $override->workSchedules->isNotEmpty(),
                 'notes' => $override->notes,
             ]);
         $attendanceExemptions = PayrollAttendanceExemption::query()

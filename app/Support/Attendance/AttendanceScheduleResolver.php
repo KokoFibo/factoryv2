@@ -14,6 +14,7 @@ class AttendanceScheduleResolver
         private ?NationalHolidayResolver $nationalHolidayResolver = null,
         private ?CalendarOverrideResolver $calendarOverrideResolver = null,
         private ?RegularWorkScheduleResolver $regularWorkScheduleResolver = null,
+        private ?CalendarOverrideWorkScheduleResolver $calendarOverrideWorkScheduleResolver = null,
     ) {}
 
     public function resolve(
@@ -36,17 +37,81 @@ class AttendanceScheduleResolver
         $profileConfig = config("attendance.profiles.{$profile}");
         $regularScheduleResolver = $this->regularWorkScheduleResolver
             ??= new RegularWorkScheduleResolver;
-        $closestRegularSchedule = $regularScheduleResolver->findClosestFor(
-            $profile,
-            $dayKey,
-            $attendanceDate,
-            $firstPunch,
-            $karyawan->company_id,
-            $karyawan->directorate_id,
-            $karyawan->department_id,
-        );
-        $shift = $closestRegularSchedule?->shift
-            ?? $this->closestShift($profileConfig, $dayKey, $firstPunch);
+        $overrideWorkScheduleResolver = $this->calendarOverrideWorkScheduleResolver
+            ??= new CalendarOverrideWorkScheduleResolver;
+        $overrideWorkSchedules = [];
+        $hasOverrideWorkSchedules = false;
+        $overrideWorkSchedule = null;
+        $regularSchedule = null;
+
+        if ($calendarOverride !== null && $calendarOverride->schedule_day_type !== null) {
+            foreach (['day', 'night'] as $candidateShift) {
+                $schedule = $overrideWorkScheduleResolver->findFor(
+                    $calendarOverride,
+                    $profile,
+                    $dayKey,
+                    $candidateShift,
+                    $karyawan->company_id,
+                    $karyawan->directorate_id,
+                    $karyawan->department_id,
+                );
+                $overrideWorkSchedules[$candidateShift] = $schedule;
+                $hasOverrideWorkSchedules = $hasOverrideWorkSchedules || $schedule !== null;
+            }
+        }
+
+        if ($hasOverrideWorkSchedules) {
+            $regularWorkSchedules = [];
+            $effectiveCheckIns = [];
+
+            foreach (['day', 'night'] as $candidateShift) {
+                $regularWorkSchedules[$candidateShift] = $regularScheduleResolver->findFor(
+                    $profile,
+                    $dayKey,
+                    $candidateShift,
+                    $attendanceDate,
+                    $karyawan->company_id,
+                    $karyawan->directorate_id,
+                    $karyawan->department_id,
+                );
+                $effectiveCheckIns[$candidateShift] = $overrideWorkSchedules[$candidateShift]?->check_in
+                    ?? $regularWorkSchedules[$candidateShift]?->check_in
+                    ?? data_get($profileConfig, "days.{$dayKey}.{$candidateShift}.check_in");
+            }
+
+            $shift = $this->closestShift(
+                $profileConfig,
+                $dayKey,
+                $firstPunch,
+                $effectiveCheckIns,
+            );
+            $overrideWorkSchedule = $overrideWorkSchedules[$shift] ?? null;
+            $regularSchedule = $regularWorkSchedules[$shift] ?? null;
+        } else {
+            $closestRegularSchedule = $regularScheduleResolver->findClosestFor(
+                $profile,
+                $dayKey,
+                $attendanceDate,
+                $firstPunch,
+                $karyawan->company_id,
+                $karyawan->directorate_id,
+                $karyawan->department_id,
+            );
+            $shift = $closestRegularSchedule?->shift
+                ?? $this->closestShift($profileConfig, $dayKey, $firstPunch);
+            $regularSchedule = $closestRegularSchedule?->shift === $shift
+                ? $closestRegularSchedule
+                : $regularScheduleResolver->findFor(
+                    $profile,
+                    $dayKey,
+                    $shift,
+                    $attendanceDate,
+                    $karyawan->company_id,
+                    $karyawan->directorate_id,
+                    $karyawan->department_id,
+                );
+        }
+
         $shiftConfig = data_get($profileConfig, "days.{$dayKey}.{$shift}");
         $specialSchedule = $this->specialWorkScheduleResolver?->findFor(
             $profile,
@@ -57,26 +122,20 @@ class AttendanceScheduleResolver
             $karyawan->directorate_id,
             $karyawan->department_id,
         );
-        $regularSchedule = $closestRegularSchedule?->shift === $shift
-            ? $closestRegularSchedule
-            : $regularScheduleResolver->findFor(
-                $profile,
-                $dayKey,
-                $shift,
-                $attendanceDate,
-                $karyawan->company_id,
-                $karyawan->directorate_id,
-                $karyawan->department_id,
-            );
 
         if (
             ! is_array($profileConfig)
-            || (! is_array($shiftConfig) && $specialSchedule === null && $regularSchedule === null)
+            || (
+                ! is_array($shiftConfig)
+                && $overrideWorkSchedule === null
+                && $specialSchedule === null
+                && $regularSchedule === null
+            )
         ) {
             throw new RuntimeException('Konfigurasi jadwal absensi tidak lengkap.');
         }
 
-        $scheduleSource = $specialSchedule ?? $regularSchedule;
+        $scheduleSource = $overrideWorkSchedule ?? $specialSchedule ?? $regularSchedule;
         $checkOutDayOffset = $scheduleSource
             ? $scheduleSource->check_out_day_offset
             : (int) ($shiftConfig['check_out_day_offset'] ?? 0);
@@ -87,7 +146,9 @@ class AttendanceScheduleResolver
             $reviewNotes[] = (string) ($profileConfig['review_note'] ?? 'Jadwal perlu ditinjau.');
         }
 
-        if ($specialSchedule !== null) {
+        if ($overrideWorkSchedule !== null) {
+            $reviewNotes[] = 'Menggunakan pengecualian jam kerja kalender untuk tanggal ini.';
+        } elseif ($specialSchedule !== null) {
             $reviewNotes[] = "Menggunakan jadwal khusus: {$specialSchedule->name}.";
         }
 
@@ -138,6 +199,17 @@ class AttendanceScheduleResolver
                 ->values()
                 ->all()
             : [];
+        $overrideBreakRules = $overrideWorkSchedule?->relationLoaded('breaks')
+            ? $overrideWorkSchedule->breaks
+                ->map(fn ($break): array => [
+                    'out' => substr((string) $break->break_out, 0, 5),
+                    'in' => substr((string) $break->break_in, 0, 5),
+                    'out_day_offset' => (int) $break->break_out_day_offset,
+                    'in_day_offset' => (int) $break->break_in_day_offset,
+                ])
+                ->values()
+                ->all()
+            : [];
         $regularBreakRules = $regularSchedule?->relationLoaded('breaks')
             ? $regularSchedule->breaks
                 ->map(fn ($break): array => [
@@ -149,22 +221,30 @@ class AttendanceScheduleResolver
                 ->values()
                 ->all()
             : [];
-        $breakRules = $specialBreakRules !== []
+        $breakRules = $overrideWorkSchedule !== null
+            ? $overrideBreakRules
+            : ($specialBreakRules !== []
             ? $specialBreakRules
             : ($regularSchedule !== null
                 ? $regularBreakRules
-                : (is_array($shiftConfig['break_rules'] ?? null) ? $shiftConfig['break_rules'] : []));
+                : (is_array($shiftConfig['break_rules'] ?? null) ? $shiftConfig['break_rules'] : [])));
         $breakWindow = $breakRules !== []
             ? $this->breakWindow($expectedCheckIn, $breakRules)
             : ($scheduleSource === null ? ($shiftConfig['break_window'] ?? null) : null);
+        $overtimeStartsAt = $overrideWorkSchedule !== null
+            ? $overrideWorkSchedule->overtime_starts_at
+            : ($specialSchedule?->overtime_starts_at ?? $regularSchedule?->overtime_starts_at);
+        $overtimeEndsAt = $overrideWorkSchedule !== null
+            ? $overrideWorkSchedule->overtime_ends_at
+            : ($specialSchedule?->overtime_ends_at ?? $regularSchedule?->overtime_ends_at);
         $expectedOvertimeStart = $this->relativeTime(
             $attendanceDate,
-            $specialSchedule?->overtime_starts_at ?? $regularSchedule?->overtime_starts_at,
+            $overtimeStartsAt,
             $expectedCheckOut,
         );
         $expectedOvertimeEnd = $this->relativeTime(
             $attendanceDate,
-            $specialSchedule?->overtime_ends_at ?? $regularSchedule?->overtime_ends_at,
+            $overtimeEndsAt,
             $expectedOvertimeStart ?? $expectedCheckOut,
         );
         $earlyCheckoutCutoffConfig = data_get(
@@ -196,7 +276,7 @@ class AttendanceScheduleResolver
             breakHours: $breakHours,
             breakWindowStart: is_array($breakWindow) ? ($breakWindow[0] ?? null) : null,
             breakWindowEnd: is_array($breakWindow) ? ($breakWindow[1] ?? null) : null,
-            specialScheduleName: $specialSchedule?->name,
+            specialScheduleName: $overrideWorkSchedule === null ? $specialSchedule?->name : null,
             breakRules: $breakRules,
             expectedOvertimeStart: $expectedOvertimeStart,
             expectedOvertimeEnd: $expectedOvertimeEnd,
@@ -298,13 +378,15 @@ class AttendanceScheduleResolver
         mixed $profileConfig,
         string $dayKey,
         CarbonImmutable $firstPunch,
+        array $checkIns = [],
     ): string {
         $firstPunchMinutes = ($firstPunch->hour * 60) + $firstPunch->minute;
         $closestShift = 'day';
         $closestDistance = null;
 
         foreach (['day', 'night'] as $shift) {
-            $checkIn = data_get($profileConfig, "days.{$dayKey}.{$shift}.check_in");
+            $checkIn = $checkIns[$shift]
+                ?? data_get($profileConfig, "days.{$dayKey}.{$shift}.check_in");
 
             if (! is_string($checkIn)) {
                 continue;

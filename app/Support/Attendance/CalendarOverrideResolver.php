@@ -34,7 +34,10 @@ class CalendarOverrideResolver
 
         return $this->cache[$cacheKey] = CalendarOverride::query()
             ->whereDate('calendar_date', $attendanceDate->toDateString())
-            ->where('company_id', $karyawan->company_id)
+            ->where(function ($query) use ($karyawan): void {
+                $query->whereNull('company_id')
+                    ->orWhere('company_id', $karyawan->company_id);
+            })
             ->where(function ($query) use ($karyawan): void {
                 $query->whereNull('directorate_id');
 
@@ -51,7 +54,8 @@ class CalendarOverrideResolver
             })
             ->orderByRaw(
                 '(
-                    CASE WHEN directorate_id IS NOT NULL THEN 1 ELSE 0 END
+                    CASE WHEN company_id IS NOT NULL THEN 4 ELSE 0 END
+                    + CASE WHEN directorate_id IS NOT NULL THEN 1 ELSE 0 END
                     + CASE WHEN department_id IS NOT NULL THEN 2 ELSE 0 END
                 ) DESC',
             )

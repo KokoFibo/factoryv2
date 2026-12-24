@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { Head, router, useForm } from "@inertiajs/vue3";
 import { useConfirm } from "primevue/useconfirm";
 import { useToast } from "primevue/usetoast";
+import vTooltip from "primevue/tooltip";
 import Paginator from "primevue/paginator";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
@@ -2231,18 +2232,18 @@ function extraColumnLabel(data, column) {
                                 >
                                     <Button
                                         v-if="manualHoursEnabled && data.manual_hours_editable"
+                                        v-tooltip.bottom="'Isi jam kerja manual untuk attendance ini.'"
                                         icon="pi pi-stopwatch"
                                         size="small"
                                         text
                                         rounded
                                         severity="warn"
                                         aria-label="Isi jam manual"
-                                        title="Isi jam manual"
                                         @click="openManualHours(data)"
                                     />
                                     <span
                                         v-if="isAttendanceFollowUp(data)"
-                                        :title="whatsappContactTitle(data)"
+                                        v-tooltip.bottom="whatsappContactTitle(data)"
                                     >
                                         <Button
                                             icon="pi pi-whatsapp"
@@ -2257,39 +2258,40 @@ function extraColumnLabel(data, column) {
                                     </span>
                                     <Button
                                         v-if="data.has_attendance"
+                                        v-tooltip.bottom="'Lihat detail rekap bulanan karyawan.'"
                                         icon="pi pi-eye"
                                         size="small"
                                         text
                                         rounded
                                         severity="secondary"
                                         aria-label="Detail rekap bulanan"
-                                        title="Detail rekap bulanan"
                                         @click="openDetail(data)"
                                     />
                                     <Button
                                         v-if="data.requires_review"
+                                        v-tooltip.bottom="'Tandai review attendance sudah diselesaikan.'"
                                         icon="pi pi-check"
                                         size="small"
                                         text
                                         rounded
                                         severity="success"
                                         aria-label="Done review"
-                                        title="Done review"
                                         @click="resolveReview(data)"
                                     />
                                     <Button
                                         v-if="data.requires_review || data.review_resolved_at"
+                                        v-tooltip.bottom="'Batalkan status review tanpa menghapus attendance.'"
                                         icon="pi pi-times"
                                         size="small"
                                         text
                                         rounded
                                         severity="danger"
                                         aria-label="Hapus review"
-                                        title="Hapus review"
                                         @click="deleteReview(data)"
                                     />
                                     <Button
                                         v-if="data.has_attendance"
+                                        v-tooltip.bottom="'Hapus attendance karyawan pada tanggal ini.'"
                                         icon="pi pi-trash"
                                         text
                                         rounded

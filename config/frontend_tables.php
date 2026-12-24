@@ -3,7 +3,7 @@
 return [
     'pages' => [
         'employees' => [
-            'label' => 'Employees',
+            'label' => 'Karyawan',
             'description' => 'Semua kolom daftar karyawan. Kolom sticky dikunci pada posisinya.',
             'setting_key' => 'employees_extra_columns',
             'columns' => [
