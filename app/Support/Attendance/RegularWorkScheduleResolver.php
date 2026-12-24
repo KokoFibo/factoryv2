@@ -20,6 +20,7 @@ class RegularWorkScheduleResolver
         ?int $companyId = null,
         ?int $directorateId = null,
         ?int $departmentId = null,
+        ?CarbonImmutable $checkoutReference = null,
     ): ?RegularWorkSchedule {
         $candidates = $this->baseQuery(
             $profile,
@@ -30,13 +31,25 @@ class RegularWorkScheduleResolver
             $departmentId,
         )->get();
         $firstPunchMinutes = ($firstPunch->hour * 60) + $firstPunch->minute;
+        $checkoutReferenceMinutes = $checkoutReference === null
+            ? null
+            : ($checkoutReference->hour * 60) + $checkoutReference->minute;
         $closest = null;
         $closestDistance = null;
 
         foreach ($candidates as $candidate) {
-            [$hour, $minute] = array_map('intval', explode(':', $candidate->check_in, 2));
-            $checkInMinutes = ($hour * 60) + $minute;
-            $distance = abs($firstPunchMinutes - $checkInMinutes);
+            $comparisonTime = $checkoutReferenceMinutes === null
+                ? $candidate->check_in
+                : ($candidate->check_out ?? $candidate->check_in);
+
+            if (! is_string($comparisonTime)) {
+                continue;
+            }
+
+            [$hour, $minute] = array_map('intval', explode(':', $comparisonTime, 2));
+            $timeMinutes = ($hour * 60) + $minute;
+            $referenceMinutes = $checkoutReferenceMinutes ?? $firstPunchMinutes;
+            $distance = abs($referenceMinutes - $timeMinutes);
             $distance = min($distance, 1440 - $distance);
 
             if (

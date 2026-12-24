@@ -763,7 +763,7 @@ test('monthly employee with a partial punch pair gets maximum hours and review',
         ->requires_review->toBeTrue();
 });
 
-test('hourly partial punch pairs use rounded actual segments and require review', function (
+test('hourly partial punch pairs use credited first or second start and require review', function (
     string $date,
     array $punches,
     string $expectedWorkedHours,
@@ -790,17 +790,145 @@ test('hourly partial punch pairs use rounded actual segments and require review'
     'morning four hours' => ['2026-11-19', ['08:00', '12:00', null, null], '4.0', 0],
     'afternoon three hours' => ['2026-11-19', [null, null, '12:00', '15:00'], '3.0', 0],
     'afternoon five hours' => ['2026-11-19', [null, null, '12:00', '17:00'], '5.0', 0],
-    'afternoon with thirty minutes rounds down' => ['2026-11-19', [null, null, '12:15', '15:45'], '3.0', 0],
-    'friday afternoon rounds down to thirty minutes' => ['2026-11-20', [null, null, '12:15', '15:45'], '3.5', 0],
+    'afternoon second in after tolerance uses next hour' => ['2026-11-19', [null, null, '12:15', '15:45'], '2.8', 0],
+    'friday afternoon second in after tolerance uses next hour' => ['2026-11-20', [null, null, '12:15', '15:45'], '2.8', 0],
     'friday morning with forty five minutes' => ['2026-11-20', ['08:00', '10:45', null, null], '2.5', 0],
     'friday late arrival rounds to thirty minutes' => ['2026-11-20', ['08:15', '10:45', null, null], '1.5', 15],
-    'friday afternoon with forty five minutes' => ['2026-11-20', [null, null, '13:00', '15:45'], '2.5', 0],
-    'friday night partial pair uses thirty minutes' => ['2026-11-20', [null, null, '00:30', '03:00'], '2.5', 0],
+    'friday afternoon starts at exact hour' => ['2026-11-20', [null, null, '13:00', '15:45'], '2.8', 0],
+    'friday night second in after tolerance uses next hour' => ['2026-11-20', [null, null, '00:30', '03:00'], '2.0', 0],
+    'afternoon second in within tolerance keeps the hour' => ['2026-11-19', [null, null, '13:03', '17:00'], '4.0', 0],
+    'afternoon second in beyond tolerance uses next hour' => ['2026-11-19', [null, null, '13:04', '17:00'], '3.0', 0],
     'first in within tolerance uses schedule start' => ['2026-11-19', ['08:03', '10:45', null, null], '2.0', 0],
     'first in beyond tolerance uses next hour' => ['2026-11-19', ['08:15', '10:45', null, null], '1.0', 15],
 ]);
 
-test('hourly QC Aging partial punch pairs follow day rounding and require review', function (
+test('second in and second out use the nearest break, credited start, and checkout overtime', function (
+    string $date,
+    array $punches,
+    string $expectedWorkedHours,
+    string $expectedOvertimeHours,
+    string $expectedStart,
+    string $expectedBreak,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload($employee, $date, $punches),
+        )
+        ->assertRedirect();
+
+    $record = AttendanceRecord::query()
+        ->where('karyawan_id', $employee->id)
+        ->firstOrFail();
+
+    expect($record)
+        ->worked_hours->toBe($expectedWorkedHours)
+        ->overtime_hours->toBe($expectedOvertimeHours)
+        ->late_minutes->toBe(0)
+        ->requires_review->toBeTrue()
+        ->comparison_notes->toContain("Jam mulai efektif second in: {$expectedStart}.")
+        ->comparison_notes->toContain($expectedBreak);
+})->with([
+    'regular day' => [
+        '2026-11-19',
+        [null, null, '13:30', '18:00'],
+        '3.0',
+        '1.0',
+        '14:00',
+        'Kelompok istirahat terdekat: Istirahat 3 12:00-13:00.',
+    ],
+    'regular night' => [
+        '2026-11-19',
+        [null, null, '00:30', '06:00'],
+        '4.0',
+        '1.0',
+        '01:00',
+        'Kelompok istirahat terdekat: Istirahat 2 23:30-00:30.',
+    ],
+    'friday day' => [
+        '2026-11-20',
+        [null, null, '13:30', '18:00'],
+        '3.0',
+        '1.0',
+        '14:00',
+        'Kelompok istirahat terdekat: Istirahat 1 11:30-13:00.',
+    ],
+    'friday night' => [
+        '2026-11-20',
+        [null, null, '00:30', '06:00'],
+        '4.0',
+        '1.0',
+        '01:00',
+        'Kelompok istirahat terdekat: Istirahat 2 23:30-00:30.',
+    ],
+    'saturday day' => [
+        '2026-11-21',
+        [null, null, '13:30', '18:00'],
+        '1.0',
+        '3.0',
+        '14:00',
+        'Kelompok istirahat terdekat: Istirahat 3 12:00-13:00.',
+    ],
+    'saturday night' => [
+        '2026-11-21',
+        [null, null, '22:30', '05:00'],
+        '1.0',
+        '5.0',
+        '23:00',
+        'Kelompok istirahat terdekat: Istirahat 2 21:00-22:00.',
+    ],
+]);
+
+test('qc aging second in and second out use the QC checkout boundary for Saturday shifts', function (
+    string $date,
+    array $punches,
+    string $expectedWorkedHours,
+    string $expectedOvertimeHours,
+    string $expectedStart,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $jabatan = Jabatan::factory()->create(['name' => 'QC Aging Staff']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $jabatan->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload($employee, $date, $punches),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->schedule_profile->toBe('qc_aging')
+        ->worked_hours->toBe($expectedWorkedHours)
+        ->overtime_hours->toBe($expectedOvertimeHours)
+        ->requires_review->toBeTrue()
+        ->comparison_notes->toContain("Jam mulai efektif second in: {$expectedStart}.");
+})->with([
+    'saturday day' => [
+        '2026-11-21',
+        [null, null, '13:30', '18:00'],
+        '1.0',
+        '3.0',
+        '14:00',
+    ],
+    'saturday night' => [
+        '2026-11-21',
+        [null, null, '23:30', '05:00'],
+        '3.0',
+        '2.0',
+        '00:00',
+    ],
+]);
+
+test('hourly QC Aging second in and second out pairs use the credited start and require review', function (
     string $date,
     array $punches,
     string $expectedWorkedHours,
@@ -828,8 +956,8 @@ test('hourly QC Aging partial punch pairs follow day rounding and require review
         ->requires_review->toBeTrue();
 })->with([
     'monday morning pair with late arrival' => ['2026-11-23', ['08:15', '10:45', null, null], '1.0'],
-    'monday afternoon pair with half hour' => ['2026-11-23', [null, null, '12:15', '15:45'], '3.0'],
-    'friday afternoon pair uses thirty minutes' => ['2026-11-20', [null, null, '12:15', '15:45'], '3.5'],
+    'monday afternoon second in after tolerance uses next hour' => ['2026-11-23', [null, null, '12:15', '15:45'], '2.8'],
+    'friday afternoon second in after tolerance uses next hour' => ['2026-11-20', [null, null, '12:15', '15:45'], '2.8'],
 ]);
 
 test('monthly employee with first in and second out is calculated without review', function () {
@@ -853,7 +981,7 @@ test('monthly employee with first in and second out is calculated without review
         ->requires_review->toBeFalse();
 });
 
-test('monthly night employee with second in and second out gets maximum hours and review', function () {
+test('monthly night employee with second in and second out calculates until checkout and requires review', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Monthly);
 
@@ -870,7 +998,8 @@ test('monthly night employee with second in and second out gets maximum hours an
 
     expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
         ->shift->toBe('night')
-        ->worked_hours->toBe('8.0')
+        ->worked_hours->toBe('3.0')
+        ->overtime_hours->toBe('0.0')
         ->has_missing_punch->toBeTrue()
         ->requires_review->toBeTrue();
 });
@@ -941,7 +1070,7 @@ test('hourly and monthly employees calculate two-punch work pairs and overtime w
     'hourly first in and first out' => ['hourly', ['08:00', '18:00', null, null], '8.0'],
     'monthly first in and first out' => ['monthly', ['08:00', '18:00', null, null], '8.0'],
     'hourly second in and second out' => ['hourly', [null, null, '13:00', '18:00'], '4.0'],
-    'monthly second in and second out' => ['monthly', [null, null, '13:00', '18:00'], '8.0'],
+    'monthly second in and second out' => ['monthly', [null, null, '13:00', '18:00'], '4.0'],
 ]);
 
 test('hourly employee with first in and second out gets the friday maximum and review', function () {

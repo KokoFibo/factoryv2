@@ -126,6 +126,42 @@ class AttendanceBreakRuleMatcher
         return $bestMatch ?? $bestFirstOutMatch;
     }
 
+    /**
+     * @return array{sequence: int, out: CarbonImmutable, in: CarbonImmutable}|null
+     */
+    public function nearestReturn(
+        AttendanceSchedule $schedule,
+        ?CarbonImmutable $secondIn,
+    ): ?array {
+        if ($secondIn === null || $schedule->breakRules === []) {
+            return null;
+        }
+
+        $bestMatch = null;
+        $bestDistance = null;
+
+        foreach (array_values($schedule->breakRules) as $index => $rule) {
+            if (! is_array($rule) || ! isset($rule['out'], $rule['in'])) {
+                continue;
+            }
+
+            $expectedOut = $this->expectedOut($schedule, $rule);
+            $expectedIn = $this->expectedIn($rule, $expectedOut);
+            $distance = abs($secondIn->getTimestamp() - $expectedIn->getTimestamp());
+
+            if ($bestDistance === null || $distance < $bestDistance) {
+                $bestMatch = [
+                    'sequence' => $index + 1,
+                    'out' => $expectedOut,
+                    'in' => $expectedIn,
+                ];
+                $bestDistance = $distance;
+            }
+        }
+
+        return $bestMatch;
+    }
+
     private function breakWindowGraceMinutes(): int
     {
         try {

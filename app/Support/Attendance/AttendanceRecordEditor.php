@@ -80,10 +80,18 @@ class AttendanceRecordEditor
 
         $firstPunch = collect($slots)->filter()->first()['punched_at']
             ?? $attendanceDate->setTime(8, 0);
+        $checkoutReference = ! isset($slots['first_in'])
+            && ! isset($slots['first_out'])
+            && isset($slots['second_in'], $slots['second_out'])
+            && ! isset($slots['overtime_in'])
+            && ! isset($slots['overtime_out'])
+                ? $slots['second_out']['punched_at']
+                : null;
         $schedule = $this->scheduleResolver->resolve(
             $karyawan,
             $attendanceDate,
             $firstPunch,
+            $checkoutReference,
         );
         $requiredPunchCount = $this->policySettings->minimumPunchCount(
             $karyawan,

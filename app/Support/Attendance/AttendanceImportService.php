@@ -70,10 +70,22 @@ class AttendanceImportService
             }
 
             $sourcePunches = $block['punches'];
+            $checkoutReference = null;
+
+            if (count($sourcePunches) === 2) {
+                $firstSourcePunch = $sourcePunches[0]['punched_at'];
+                $isAfternoonBlock = $firstSourcePunch->hour >= 12
+                    && $firstSourcePunch->hour < 20;
+                $checkoutReference = $isAfternoonBlock
+                    ? $sourcePunches[1]['punched_at']
+                    : null;
+            }
+
             $schedule = $this->scheduleResolver->resolve(
                 $karyawan,
                 $workbook['attendance_date'],
                 $sourcePunches[0]['punched_at'],
+                $checkoutReference,
             );
             $punches = $this->normalizeNightShiftPunches(
                 $sourcePunches,
