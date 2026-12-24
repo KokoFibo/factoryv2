@@ -419,6 +419,17 @@ class EmployeeController extends Controller
             'documentsError' => $documents['error'],
             'employmentEvents' => $events,
             'canMutateEmployment' => $request->user()->can('update', $karyawan),
+            'employeeMigration' => [
+                'enabled' => app(\App\Support\Payroll\EmployeeMigrationDestinationRegistry::class)->enabled(),
+                'canMigrate' => in_array((int) $request->user()->role, [5, 6, 7, 8], true),
+                'destinations' => app(\App\Support\Payroll\EmployeeMigrationDestinationRegistry::class)->options(),
+                'activeOperation' => $karyawan->archived_at === null
+                    ? \App\Models\EmployeeMigrationOperation::query()
+                        ->where('source_karyawan_id', $karyawan->id)
+                        ->latest('id')
+                        ->first(['operation_id', 'status', 'target_tenant_code', 'error_message'])
+                    : null,
+            ],
         ]);
     }
 

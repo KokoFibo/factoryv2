@@ -15,6 +15,7 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DashboardDataController;
 use App\Http\Controllers\Admin\DeveloperSettingsController;
 use App\Http\Controllers\Admin\EmployeeController;
+use App\Http\Controllers\Admin\EmployeeMigrationController;
 use App\Http\Controllers\Admin\EmployeeDocumentCompletenessController;
 use App\Http\Controllers\Admin\EmployeeDocumentCopyController;
 use App\Http\Controllers\Admin\EmployeeNotificationController;
@@ -145,6 +146,22 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
     Route::post('/employees/{karyawan}/files', [EmployeeController::class, 'storeFile'])->name('employees.files.store');
     Route::delete('/employees/{karyawan}/files', [EmployeeController::class, 'destroyFile'])->name('employees.files.destroy');
     Route::delete('/employees/{karyawan}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
+    Route::middleware('can:use-employee-migration')->group(function (): void {
+        Route::get('/employee-migrations', [EmployeeMigrationController::class, 'index'])
+            ->name('employee-migrations.index');
+        Route::post('/employees/{karyawan}/migration/preflight', [EmployeeMigrationController::class, 'preflight'])
+            ->whereUuid('karyawan')
+            ->name('employees.migration.preflight');
+        Route::post('/employees/{karyawan}/migration', [EmployeeMigrationController::class, 'store'])
+            ->whereUuid('karyawan')
+            ->name('employees.migration.store');
+        Route::get('/employee-migrations/{operation}/status', [EmployeeMigrationController::class, 'status'])
+            ->whereUuid('operation')
+            ->name('employee-migrations.status');
+        Route::post('/employee-migrations/{operation}/rollback', [EmployeeMigrationController::class, 'rollback'])
+            ->whereUuid('operation')
+            ->name('employee-migrations.rollback');
+    });
 
     Route::prefix('payroll-adjustments')->name('payroll-adjustments.')->group(function (): void {
         Route::get('/', [PayrollAdjustmentController::class, 'index'])->name('index');

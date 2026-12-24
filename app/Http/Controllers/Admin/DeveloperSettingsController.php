@@ -347,6 +347,14 @@ class DeveloperSettingsController extends Controller
                 Setting::query()->where('key', 'jkk_company_rate')->value('value')
                 ?? config('payroll.settings.payroll.jkk_company_rate.value')
             ),
+            'employee_migration_enabled' => (bool) filter_var(
+                Setting::query()
+                    ->where('group', 'general')
+                    ->where('key', 'employee_migration_enabled')
+                    ->value('value')
+                    ?? config('employee_migrations.enabled', false),
+                FILTER_VALIDATE_BOOLEAN,
+            ),
         ];
         $annualLeavePolicies = AnnualLeavePolicy::query()
             ->withCount('balances')
@@ -541,11 +549,15 @@ class DeveloperSettingsController extends Controller
             'company_name' => ['required', 'string', 'max:100'],
             'jp_salary_cap' => ['required', 'integer', 'between:0,999999999999'],
             'jkk_company_rate' => ['required', 'numeric', 'between:0,100'],
+            'employee_migration_enabled' => ['sometimes', 'boolean'],
         ]);
 
         DB::transaction(function () use ($validated, $request, $payrollAuditService): void {
             Setting::putMany('general', [
                 'company_name' => $validated['company_name'],
+                ...(array_key_exists('employee_migration_enabled', $validated)
+                    ? ['employee_migration_enabled' => $validated['employee_migration_enabled']]
+                    : []),
             ]);
             Setting::putMany('payroll', [
                 'jp_salary_cap' => $validated['jp_salary_cap'],

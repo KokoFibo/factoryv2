@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\HttpFoundation\Response;
+use Illuminate\Support\Facades\DB;
 
 class AuthenticateAttendanceToken
 {
@@ -49,6 +50,17 @@ class AuthenticateAttendanceToken
 
         if (($payload['db_code'] ?? null) !== config('payroll.tenant_code')) {
             return response()->json(['message' => 'Company attendance tidak cocok.'], 401);
+        }
+
+        if (
+            DB::table('employee_migration_operations')
+                ->where('source_nip', (int) ($payload['nip'] ?? 0))
+                ->whereIn('status', ['presensi_committed', 'rollback_pending'])
+                ->exists()
+        ) {
+            return response()->json([
+                'message' => 'Karyawan sedang dipindahkan ke tenant lain. Silakan login ulang.',
+            ], 409);
         }
 
         $request->attributes->set('attendance_nip', (int) ($payload['nip'] ?? 0));

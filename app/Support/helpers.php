@@ -4,13 +4,38 @@ use App\Enums\OutsourceType;
 use Illuminate\Support\Facades\DB;
 
 if (! function_exists('karyawan_next_nip')) {
-    function karyawan_next_nip(): int
+    function karyawan_next_nip(?string $connection = null): int
     {
-        $latestNumericNip = (int) DB::table('karyawans')
-            ->selectRaw('MAX(CAST(nip AS UNSIGNED)) AS max_nip')
-            ->value('max_nip');
+        $connectionName = $connection ?? DB::getDefaultConnection();
 
-        return $latestNumericNip + 1;
+        return DB::connection($connectionName)->transaction(function () use ($connectionName): int {
+            $database = DB::connection($connectionName);
+            $latestNumericNip = (int) $database->table('karyawans')
+                ->selectRaw('MAX(CAST(nip AS UNSIGNED)) AS max_nip')
+                ->value('max_nip');
+
+            $database->table('nip_sequences')->insertOrIgnore([
+                'name' => 'karyawans',
+                'next_nip' => $latestNumericNip + 1,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            $sequence = $database->table('nip_sequences')
+                ->where('name', 'karyawans')
+                ->lockForUpdate()
+                ->first();
+            $nip = max((int) $sequence->next_nip, $latestNumericNip + 1);
+
+            $database->table('nip_sequences')
+                ->where('name', 'karyawans')
+                ->update([
+                    'next_nip' => $nip + 1,
+                    'updated_at' => now(),
+                ]);
+
+            return $nip;
+        });
     }
 }
 

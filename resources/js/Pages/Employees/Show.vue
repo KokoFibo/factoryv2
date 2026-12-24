@@ -7,6 +7,7 @@ import Select from "primevue/select";
 import Textarea from "primevue/textarea";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import EmployeeFileGallery from "@/Components/Admin/EmployeeFileGallery.vue";
+import EmployeeMigrationDialog from "@/Components/Admin/EmployeeMigrationDialog.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 
 const props = defineProps({
@@ -16,10 +17,12 @@ const props = defineProps({
     documentsError: { type: String, default: "" },
     employmentEvents: { type: Array, default: () => [] },
     canMutateEmployment: { type: Boolean, default: false },
+    employeeMigration: { type: Object, default: () => ({ enabled: false, canMigrate: false, destinations: {}, activeOperation: null }) },
 });
 
 const page = usePage();
 const reinstateDialog = ref(false);
+const migrationDialog = ref(false);
 const reinstateFeedback = ref(null);
 const feedbackDismissed = ref(false);
 const canMutate = computed(() => (
@@ -145,6 +148,14 @@ function dismissReinstateFeedback() {
                         icon="pi pi-user-plus"
                         severity="success"
                         @click="openReinstate"
+                    />
+                    <Button
+                        v-if="employeeMigration.enabled && employeeMigration.canMigrate"
+                        label="Migrasi Karyawan"
+                        icon="pi pi-send"
+                        severity="danger"
+                        outlined
+                        @click="migrationDialog = true"
                     />
                 </template>
             </PageHeader>
@@ -333,6 +344,12 @@ function dismissReinstateFeedback() {
                 </div>
             </form>
         </Dialog>
+
+        <EmployeeMigrationDialog
+            v-model:visible="migrationDialog"
+            :employee="employee"
+            :destinations="employeeMigration.destinations"
+        />
 
     </AdminLayout>
 </template>
