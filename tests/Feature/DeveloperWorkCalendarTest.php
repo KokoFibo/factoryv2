@@ -2,6 +2,8 @@
 
 use App\Models\AttendanceRecord;
 use App\Models\CalendarOverride;
+use App\Models\CalendarOverrideWorkSchedule;
+use App\Models\CalendarOverrideWorkScheduleBreak;
 use App\Models\Company;
 use App\Models\Department;
 use App\Models\Directorate;
@@ -414,21 +416,590 @@ test('developer can create or update a calendar override for multiple companies 
         ->schedule_day_type->toBe('friday');
 });
 
-test('calendar override requires at least one company', function () {
+test('developer can store date-specific work schedules without changing regular schedules', function () {
     $developer = User::factory()->create(['role' => 8]);
+    $company = Company::factory()->create(['name' => 'Company Jam Khusus']);
+    $regularSchedule = RegularWorkSchedule::factory()->create([
+        'company_id' => $company->id,
+        'schedule_profile' => 'general',
+        'day_type' => 'friday',
+        'shift' => 'day',
+        'check_in' => '08:00:00',
+        'check_out' => '17:00:00',
+        'standard_work_hours' => 8,
+        'expected_punch_count' => 4,
+    ]);
+    $regularSchedule->breaks()->create([
+        'sequence' => 1,
+        'break_out' => '12:00:00',
+        'break_in' => '13:00:00',
+    ]);
 
     $this->actingAs($developer)
-        ->from(route('admin.developer-settings.index'))
+        ->post(route('admin.developer-settings.calendar-overrides.store'), [
+            'company_ids' => [$company->id],
+            'calendar_date' => '2026-11-20',
+            'name' => 'Jumat dengan jam khusus',
+            'is_holiday_pay' => false,
+            'schedule_day_type' => 'friday',
+            'override_work_hours' => true,
+            'work_schedule_overrides' => [[
+                'company_id' => $company->id,
+                'schedule_profile' => 'general',
+                'scope_type' => 'company',
+                'directorate_id' => null,
+                'department_id' => null,
+                'shift' => 'day',
+                'check_in' => '09:00',
+                'check_out' => '18:00',
+                'check_out_day_offset' => 0,
+                'standard_work_hours' => 7.5,
+                'expected_punch_count' => 4,
+                'overtime_starts_at' => null,
+                'overtime_ends_at' => null,
+                'breaks' => [[
+                    'break_out' => '12:30',
+                    'break_in' => '13:30',
+                    'break_out_day_offset' => 0,
+                    'break_in_day_offset' => 0,
+                ]],
+            ]],
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $calendarOverride = CalendarOverride::query()->firstOrFail();
+    $workSchedule = $calendarOverride->workSchedules()->with('breaks')->firstOrFail();
+
+    expect($workSchedule)
+        ->day_type->toBe('friday')
+        ->schedule_profile->toBe('general')
+        ->scope_type->toBe('company')
+        ->shift->toBe('day')
+        ->check_in->toBe('09:00:00')
+        ->check_out->toBe('18:00:00')
+        ->standard_work_hours->toBe('7.5')
+        ->and($workSchedule->breaks)->toHaveCount(1)
+        ->and(substr((string) $workSchedule->breaks->first()->break_out, 0, 5))->toBe('12:30')
+        ->and(substr((string) $workSchedule->breaks->first()->break_in, 0, 5))->toBe('13:30')
+        ->and($regularSchedule->refresh())
+        ->check_in->toBe('08:00:00')
+        ->check_out->toBe('17:00:00')
+        ->standard_work_hours->toBe('8.0')
+        ->and($regularSchedule->breaks()->count())->toBe(1)
+        ->and(substr((string) $regularSchedule->breaks()->first()->break_out, 0, 5))->toBe('12:00');
+});
+
+test('calendar override work schedules apply only on the selected date company and shift', function () {
+    $company = Company::factory()->create();
+    $otherCompany = Company::factory()->create();
+    $department = Department::factory()->create(['name' => 'Production']);
+    $position = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'department_id' => $department->id,
+        'jabatan_id' => $position->id,
+    ]);
+    $otherEmployee = Karyawan::factory()->create([
+        'company_id' => $otherCompany->id,
+        'department_id' => $department->id,
+        'jabatan_id' => $position->id,
+    ]);
+    $regularDay = RegularWorkSchedule::factory()->create([
+        'company_id' => $company->id,
+        'schedule_profile' => 'general',
+        'day_type' => 'friday',
+        'shift' => 'day',
+        'check_in' => '08:00:00',
+        'check_out' => '17:00:00',
+        'standard_work_hours' => 8,
+    ]);
+    $regularDay->breaks()->create([
+        'sequence' => 1,
+        'break_out' => '12:00:00',
+        'break_in' => '13:00:00',
+    ]);
+    RegularWorkSchedule::factory()->create([
+        'company_id' => $company->id,
+        'schedule_profile' => 'general',
+        'day_type' => 'friday',
+        'shift' => 'night',
+        'check_in' => '20:00:00',
+        'check_out' => '05:00:00',
+        'check_out_day_offset' => 1,
+        'standard_work_hours' => 8,
+    ]);
+    $calendarOverride = CalendarOverride::factory()->create([
+        'company_id' => $company->id,
+        'calendar_date' => '2026-11-20',
+        'name' => 'Jam khusus satu hari',
+        'is_holiday_pay' => false,
+        'schedule_day_type' => 'friday',
+    ]);
+    $workSchedule = CalendarOverrideWorkSchedule::factory()->for(
+        $calendarOverride,
+        'calendarOverride',
+    )->create([
+        'day_type' => 'friday',
+        'schedule_profile' => 'general',
+        'scope_type' => 'company',
+        'scope_key' => 'company',
+        'shift' => 'day',
+        'check_in' => '09:00:00',
+        'check_out' => '18:00:00',
+        'standard_work_hours' => 7.5,
+    ]);
+    $workSchedule->breaks()->create([
+        'sequence' => 1,
+        'break_out' => '12:30:00',
+        'break_in' => '13:30:00',
+    ]);
+    $resolver = app(AttendanceScheduleResolver::class);
+    $exceptionDate = CarbonImmutable::parse('2026-11-20');
+    $nextWeek = CarbonImmutable::parse('2026-11-27');
+
+    $exceptionSchedule = $resolver->resolve(
+        $employee,
+        $exceptionDate,
+        CarbonImmutable::parse('2026-11-20 09:00:00'),
+    );
+    $nextWeekSchedule = $resolver->resolve(
+        $employee,
+        $nextWeek,
+        CarbonImmutable::parse('2026-11-27 09:00:00'),
+    );
+    $otherCompanySchedule = $resolver->resolve(
+        $otherEmployee,
+        $exceptionDate,
+        CarbonImmutable::parse('2026-11-20 09:00:00'),
+    );
+
+    expect($exceptionSchedule)
+        ->standardWorkHours->toBe(7.5)
+        ->breakRules->toBe([[
+            'out' => '12:30',
+            'in' => '13:30',
+            'out_day_offset' => 0,
+            'in_day_offset' => 0,
+        ]])
+        ->and($exceptionSchedule->expectedCheckIn->toDateTimeString())
+        ->toBe('2026-11-20 09:00:00')
+        ->and($exceptionSchedule->expectedCheckOut->toDateTimeString())
+        ->toBe('2026-11-20 18:00:00')
+        ->and($nextWeekSchedule->expectedCheckIn->toDateTimeString())
+        ->toBe('2026-11-27 08:00:00')
+        ->and($nextWeekSchedule->expectedCheckOut->toDateTimeString())
+        ->toBe('2026-11-27 17:00:00')
+        ->and($nextWeekSchedule->standardWorkHours)
+        ->toBe(8.0)
+        ->and($otherCompanySchedule->expectedCheckIn->toDateTimeString())
+        ->toBe('2026-11-20 08:00:00')
+        ->and($otherCompanySchedule->expectedCheckOut->toDateTimeString())
+        ->toBe('2026-11-20 17:00:00')
+        ->and($otherCompanySchedule->standardWorkHours)
+        ->toBe(7.5);
+});
+
+test('deleting a calendar override removes its work schedule copy and restores attendance', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    $company = Company::factory()->create();
+    $department = Department::factory()->create(['name' => 'Production']);
+    $position = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employee = Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'department_id' => $department->id,
+        'jabatan_id' => $position->id,
+    ]);
+    $regularDay = RegularWorkSchedule::factory()->create([
+        'company_id' => $company->id,
+        'schedule_profile' => 'general',
+        'day_type' => 'friday',
+        'shift' => 'day',
+        'check_in' => '08:00:00',
+        'check_out' => '17:00:00',
+        'standard_work_hours' => 8,
+    ]);
+    $regularDay->breaks()->create([
+        'sequence' => 1,
+        'break_out' => '12:00:00',
+        'break_in' => '13:00:00',
+    ]);
+    $record = AttendanceRecord::factory()->for($employee)->create([
+        'attendance_date' => '2026-11-20',
+        'status' => 'present',
+        'first_in' => '09:00:00',
+        'first_out' => '12:00:00',
+        'second_in' => '13:00:00',
+        'second_out' => '18:00:00',
+        'worked_hours' => 0,
+        'overtime_hours' => 0,
+        'holiday_worked_hours' => 0,
+        'holiday_overtime_hours' => 0,
+        'is_holiday_pay' => false,
+    ]);
+
+    $this->actingAs($developer)
+        ->post(route('admin.developer-settings.calendar-overrides.store'), [
+            'company_ids' => [$company->id],
+            'calendar_date' => '2026-11-20',
+            'name' => 'Jumat dengan jam khusus',
+            'is_holiday_pay' => false,
+            'schedule_day_type' => 'friday',
+            'override_work_hours' => true,
+            'work_schedule_overrides' => [[
+                'company_id' => $company->id,
+                'schedule_profile' => 'general',
+                'scope_type' => 'company',
+                'shift' => 'day',
+                'check_in' => '09:00',
+                'check_out' => '18:00',
+                'check_out_day_offset' => 0,
+                'standard_work_hours' => 7.5,
+                'expected_punch_count' => 4,
+                'breaks' => [[
+                    'break_out' => '12:30',
+                    'break_in' => '13:30',
+                ]],
+            ]],
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $calendarOverride = CalendarOverride::query()->firstOrFail();
+    $copiedSchedule = $calendarOverride->workSchedules()->firstOrFail();
+
+    expect($record->refresh())
+        ->expected_check_in->toBe('09:00:00')
+        ->expected_check_out->toBe('18:00:00')
+        ->standard_work_hours->toBe('7.5');
+
+    $this->actingAs($developer)
+        ->delete(route('admin.developer-settings.calendar-overrides.destroy', $calendarOverride))
+        ->assertRedirect();
+
+    $this->assertModelMissing($calendarOverride);
+    $this->assertModelMissing($copiedSchedule);
+    expect(CalendarOverrideWorkScheduleBreak::query()->count())->toBe(0)
+        ->and($record->refresh())
+        ->expected_check_in->toBe('08:00:00')
+        ->expected_check_out->toBe('17:00:00')
+        ->standard_work_hours->toBe('8.0');
+});
+
+test('calendar work schedule preview includes profile scope and break data', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    $company = Company::factory()->create(['name' => 'Company Preview']);
+    $directorate = Directorate::factory()->create(['name' => 'Direktorat Produksi']);
+    $companySchedule = RegularWorkSchedule::factory()->create([
+        'company_id' => $company->id,
+        'schedule_profile' => 'general',
+        'day_type' => 'friday',
+        'shift' => 'day',
+        'check_in' => '08:00:00',
+        'check_out' => '17:00:00',
+        'standard_work_hours' => 8,
+    ]);
+    $companySchedule->breaks()->create([
+        'sequence' => 1,
+        'break_out' => '12:00:00',
+        'break_in' => '13:00:00',
+    ]);
+    RegularWorkSchedule::factory()->create([
+        'company_id' => $company->id,
+        'directorate_id' => $directorate->id,
+        'schedule_profile' => 'general',
+        'day_type' => 'friday',
+        'shift' => 'day',
+        'check_in' => '07:00:00',
+        'check_out' => '16:00:00',
+        'standard_work_hours' => 7.5,
+    ]);
+
+    $response = $this->actingAs($developer)
+        ->getJson(route(
+            'admin.developer-settings.calendar-overrides.work-schedule-preview',
+            [
+                'company_ids' => [$company->id],
+                'calendar_date' => '2026-11-20',
+                'schedule_day_type' => 'friday',
+            ],
+        ))
+        ->assertOk();
+    $rows = collect($response->json('schedules'));
+    $companyRow = $rows->first(fn (array $row): bool => $row['schedule_profile'] === 'general'
+        && $row['scope_type'] === 'company'
+        && $row['shift'] === 'day');
+    $directorateRow = $rows->first(fn (array $row): bool => $row['schedule_profile'] === 'general'
+        && $row['scope_type'] === 'directorate'
+        && $row['shift'] === 'day');
+
+    expect($companyRow)
+        ->not->toBeNull()
+        ->and($companyRow['company_name'])->toBe('Company Preview')
+        ->and($companyRow['scope_label'])->toBe('Company Preview')
+        ->and($companyRow['check_in'])->toBe('08:00')
+        ->and($companyRow['check_out'])->toBe('17:00')
+        ->and($companyRow['standard_work_hours'])->toBe(8)
+        ->and($companyRow['breaks'][0]['break_out'])->toBe('12:00')
+        ->and($companyRow['breaks'][0]['break_in'])->toBe('13:00')
+        ->and($directorateRow)->not->toBeNull()
+        ->and($directorateRow['scope_label'])->toBe('Direktorat Produksi')
+        ->and($directorateRow['check_in'])->toBe('07:00')
+        ->and($directorateRow['standard_work_hours'])->toBe(7.5);
+});
+
+test('calendar override with no company creates one global exception for all companies', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    $companies = Company::factory()->count(2)->create();
+    $department = Department::factory()->create(['name' => 'Production']);
+    $position = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employees = $companies->map(fn (Company $company): Karyawan => Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'department_id' => $department->id,
+        'jabatan_id' => $position->id,
+    ]));
+
+    $this->actingAs($developer)
         ->post(route('admin.developer-settings.calendar-overrides.store'), [
             'company_ids' => [],
             'calendar_date' => '2026-11-20',
             'name' => 'Tanpa company',
             'is_holiday_pay' => false,
+            'schedule_day_type' => 'friday',
         ])
-        ->assertRedirect(route('admin.developer-settings.index'))
-        ->assertSessionHasErrors('company_ids');
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
 
-    expect(CalendarOverride::query()->count())->toBe(0);
+    $calendarOverride = CalendarOverride::query()->sole();
+    $resolver = app(AttendanceScheduleResolver::class);
+    $date = CarbonImmutable::parse('2026-11-20');
+    $firstPunch = CarbonImmutable::parse('2026-11-20 07:55:00');
+
+    expect($calendarOverride->company_id)->toBeNull()
+        ->and($employees->map(
+            fn (Karyawan $employee): ?int => $resolver->resolve(
+                $employee,
+                $date,
+                $firstPunch,
+            )->calendarOverrideId,
+        )->all())->toBe([$calendarOverride->id, $calendarOverride->id]);
+});
+
+test('company calendar override takes priority over a global calendar override', function () {
+    $companies = Company::factory()->count(2)->create();
+    $department = Department::factory()->create(['name' => 'Production']);
+    $position = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employees = $companies->map(fn (Company $company): Karyawan => Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'department_id' => $department->id,
+        'jabatan_id' => $position->id,
+    ]));
+    $globalOverride = CalendarOverride::factory()->create([
+        'company_id' => null,
+        'calendar_date' => '2026-11-20',
+        'name' => 'Global',
+        'is_holiday_pay' => false,
+        'schedule_day_type' => 'friday',
+    ]);
+    $companyOverride = CalendarOverride::factory()->create([
+        'company_id' => $companies[0]->id,
+        'calendar_date' => '2026-11-20',
+        'name' => 'Company pertama',
+        'is_holiday_pay' => true,
+        'schedule_day_type' => 'friday',
+    ]);
+    $resolver = app(AttendanceScheduleResolver::class);
+    $date = CarbonImmutable::parse('2026-11-20');
+    $firstPunch = CarbonImmutable::parse('2026-11-20 07:55:00');
+
+    $firstCompanySchedule = $resolver->resolve($employees[0], $date, $firstPunch);
+    $secondCompanySchedule = $resolver->resolve($employees[1], $date, $firstPunch);
+
+    expect($firstCompanySchedule->calendarOverrideId)->toBe($companyOverride->id)
+        ->and($secondCompanySchedule->calendarOverrideId)->toBe($globalOverride->id);
+});
+
+test('global work schedule override applies and is deleted once for all companies', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    $companies = Company::factory()->count(2)->create();
+    $department = Department::factory()->create(['name' => 'Production']);
+    $position = Jabatan::factory()->create(['name' => 'General Worker']);
+    $employees = $companies->map(fn (Company $company): Karyawan => Karyawan::factory()->create([
+        'company_id' => $company->id,
+        'department_id' => $department->id,
+        'jabatan_id' => $position->id,
+    ]));
+    $regularSchedules = collect([
+        ['company_id' => $companies[0]->id, 'check_in' => '08:00:00', 'check_out' => '17:00:00', 'standard_work_hours' => 8],
+        ['company_id' => $companies[1]->id, 'check_in' => '08:00:00', 'check_out' => '16:00:00', 'standard_work_hours' => 7.5],
+    ])->map(fn (array $attributes): RegularWorkSchedule => RegularWorkSchedule::factory()->create([
+        ...$attributes,
+        'schedule_profile' => 'general',
+        'day_type' => 'friday',
+        'shift' => 'day',
+    ]));
+    $records = $employees->map(fn (Karyawan $employee): AttendanceRecord => AttendanceRecord::factory()->for($employee)->create([
+        'attendance_date' => '2026-11-20',
+        'status' => 'present',
+        'first_in' => '09:00:00',
+        'first_out' => '12:00:00',
+        'second_in' => '13:00:00',
+        'second_out' => '18:00:00',
+        'worked_hours' => 0,
+        'overtime_hours' => 0,
+        'holiday_worked_hours' => 0,
+        'holiday_overtime_hours' => 0,
+        'is_holiday_pay' => false,
+    ]));
+
+    $this->actingAs($developer)
+        ->post(route('admin.developer-settings.calendar-overrides.store'), [
+            'company_ids' => [],
+            'calendar_date' => '2026-11-20',
+            'name' => 'Jam khusus semua company',
+            'is_holiday_pay' => false,
+            'schedule_day_type' => 'friday',
+            'override_work_hours' => true,
+            'work_schedule_overrides' => [[
+                'company_id' => null,
+                'schedule_profile' => 'general',
+                'scope_type' => 'company',
+                'shift' => 'day',
+                'check_in' => '09:00',
+                'check_out' => '18:00',
+                'check_out_day_offset' => 0,
+                'standard_work_hours' => 7.5,
+                'expected_punch_count' => 4,
+                'breaks' => [[
+                    'break_out' => '12:30',
+                    'break_in' => '13:30',
+                ]],
+            ]],
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $calendarOverride = CalendarOverride::query()->sole();
+    $initialCopiedSchedule = $calendarOverride->workSchedules()->with('breaks')->sole();
+
+    expect($calendarOverride->company_id)->toBeNull()
+        ->and($initialCopiedSchedule->company_id)->toBeNull()
+        ->and($initialCopiedSchedule->check_in)->toBe('09:00:00')
+        ->and($initialCopiedSchedule->breaks)->toHaveCount(1)
+        ->and($records[0]->refresh())
+        ->expected_check_in->toBe('09:00:00')
+        ->expected_check_out->toBe('18:00:00')
+        ->standard_work_hours->toBe('7.5')
+        ->and($records[1]->refresh())
+        ->expected_check_in->toBe('09:00:00')
+        ->expected_check_out->toBe('18:00:00')
+        ->standard_work_hours->toBe('7.5');
+
+    $this->actingAs($developer)
+        ->put(route('admin.developer-settings.calendar-overrides.update', $calendarOverride), [
+            'company_id' => null,
+            'calendar_date' => '2026-11-20',
+            'name' => 'Jam khusus semua company diperbarui',
+            'is_holiday_pay' => false,
+            'schedule_day_type' => 'friday',
+            'override_work_hours' => true,
+            'work_schedule_overrides' => [[
+                'company_id' => null,
+                'schedule_profile' => 'general',
+                'scope_type' => 'company',
+                'shift' => 'day',
+                'check_in' => '09:30',
+                'check_out' => '18:30',
+                'check_out_day_offset' => 0,
+                'standard_work_hours' => 7,
+                'expected_punch_count' => 4,
+                'breaks' => [],
+            ]],
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $updatedCopiedSchedule = $calendarOverride->refresh()->workSchedules()->sole();
+
+    $this->assertModelMissing($initialCopiedSchedule);
+    expect(CalendarOverride::query()->count())->toBe(1)
+        ->and($updatedCopiedSchedule->company_id)->toBeNull()
+        ->and($updatedCopiedSchedule->check_in)->toBe('09:30:00')
+        ->and($updatedCopiedSchedule->check_out)->toBe('18:30:00')
+        ->and($records[0]->refresh())
+        ->expected_check_in->toBe('09:30:00')
+        ->expected_check_out->toBe('18:30:00')
+        ->standard_work_hours->toBe('7.0')
+        ->and($records[1]->refresh())
+        ->expected_check_in->toBe('09:30:00')
+        ->expected_check_out->toBe('18:30:00')
+        ->standard_work_hours->toBe('7.0');
+
+    $this->actingAs($developer)
+        ->delete(route('admin.developer-settings.calendar-overrides.destroy', $calendarOverride))
+        ->assertRedirect();
+
+    $this->assertModelMissing($calendarOverride);
+    $this->assertModelMissing($updatedCopiedSchedule);
+    expect($records[0]->refresh())
+        ->expected_check_in->toBe('08:00:00')
+        ->expected_check_out->toBe('17:00:00')
+        ->standard_work_hours->toBe('8.0')
+        ->and($records[1]->refresh())
+        ->expected_check_in->toBe('08:00:00')
+        ->expected_check_out->toBe('16:00:00')
+        ->standard_work_hours->toBe('7.5')
+        ->and($regularSchedules[0]->refresh()->standard_work_hours)->toBe('8.0')
+        ->and($regularSchedules[1]->refresh()->standard_work_hours)->toBe('7.5');
+});
+
+test('global work schedule preview reports differing regular schedules by company', function () {
+    $developer = User::factory()->create(['role' => 8]);
+    $companies = Company::factory()->count(2)->create();
+    RegularWorkSchedule::factory()->create([
+        'company_id' => $companies[0]->id,
+        'schedule_profile' => 'general',
+        'day_type' => 'friday',
+        'shift' => 'day',
+        'check_in' => '08:00:00',
+        'check_out' => '17:00:00',
+        'standard_work_hours' => 8,
+    ]);
+    RegularWorkSchedule::factory()->create([
+        'company_id' => $companies[1]->id,
+        'schedule_profile' => 'general',
+        'day_type' => 'friday',
+        'shift' => 'day',
+        'check_in' => '07:00:00',
+        'check_out' => '16:00:00',
+        'standard_work_hours' => 7.5,
+    ]);
+
+    $response = $this->actingAs($developer)
+        ->getJson(route(
+            'admin.developer-settings.calendar-overrides.work-schedule-preview',
+            [
+                'calendar_date' => '2026-11-20',
+                'schedule_day_type' => 'friday',
+            ],
+        ))
+        ->assertOk();
+    $row = collect($response->json('schedules'))->first(
+        fn (array $row): bool => $row['schedule_profile'] === 'general'
+            && $row['scope_type'] === 'company'
+            && $row['shift'] === 'day',
+    );
+
+    expect($row)
+        ->not->toBeNull()
+        ->and($row['company_id'])->toBeNull()
+        ->and($row['company_name'])->toBe('Semua company')
+        ->and($row['has_company_variations'])->toBeTrue()
+        ->and($row['company_variations'])->toHaveCount(2)
+        ->and(collect($row['company_variations'])->pluck('standard_work_hours')->map(
+            fn (mixed $hours): float => (float) $hours,
+        )->sort()->values()->all())
+        ->toBe([7.5, 8.0]);
 });
 
 test('company calendar override recalculates existing holiday attendance', function () {

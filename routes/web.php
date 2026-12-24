@@ -302,6 +302,8 @@ Route::middleware(['auth', 'verified', 'password.changed', 'mutations.unlocked']
             ->name('developer-settings.attendance-bulk.preview');
         Route::put('/developer-settings/attendance-bulk', [AttendanceBulkCorrectionController::class, 'update'])
             ->name('developer-settings.attendance-bulk.update');
+        Route::get('/developer-settings/calendar-overrides/work-schedule-preview', [CalendarOverrideController::class, 'workSchedulePreview'])
+            ->name('developer-settings.calendar-overrides.work-schedule-preview');
         Route::post('/developer-settings/calendar-overrides', [CalendarOverrideController::class, 'store'])
             ->name('developer-settings.calendar-overrides.store');
         Route::put('/developer-settings/calendar-overrides/{calendarOverride}', [CalendarOverrideController::class, 'update'])

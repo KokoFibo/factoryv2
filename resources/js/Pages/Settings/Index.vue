@@ -112,7 +112,7 @@ function pageError(pageKey) {
                         <div>
                             <h2 class="text-base font-bold text-slate-950 dark:text-white">Kolom tabel disembunyikan</h2>
                             <p class="mt-1 max-w-2xl text-sm text-slate-500 dark:text-slate-400">
-                                Klik tombol Atur kolom tabel untuk memilih visibility dan urutan kolom Employees, Attendance, dan Payroll.
+                                Klik tombol Atur kolom tabel untuk memilih visibility dan urutan kolom Karyawan, Attendance, dan Payroll.
                             </p>
                         </div>
                         <Button type="button" label="Atur kolom tabel" icon="pi pi-table" @click="showConfiguration = true" />
@@ -132,7 +132,7 @@ function pageError(pageKey) {
                 >
                     <template #title>
                         <div class="flex items-start justify-between gap-3 px-1">
-                            <div>
+                            <div class="min-w-0">
                                 <h2 class="text-base font-bold text-slate-950 dark:text-white">{{ page.label }}</h2>
                                 <p class="mt-1 text-xs font-normal leading-5 text-slate-500 dark:text-slate-400">{{ page.description }}</p>
                             </div>
@@ -143,6 +143,7 @@ function pageError(pageKey) {
                                 size="small"
                                 severity="secondary"
                                 outlined
+                                class="shrink-0 whitespace-nowrap"
                                 @click="resetPage(page.key)"
                             />
                         </div>

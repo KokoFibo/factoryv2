@@ -2,6 +2,7 @@
 import { computed, reactive, ref } from "vue";
 import { Head, Link, router, usePage } from "@inertiajs/vue3";
 import { useConfirm } from "primevue/useconfirm";
+import vTooltip from "primevue/tooltip";
 import AdminLayout from "@/Layouts/AdminLayout.vue";
 import PageHeader from "@/Components/Admin/PageHeader.vue";
 import FormField from "@/Components/Admin/FormField.vue";
@@ -989,35 +990,50 @@ function extraColumnLabel(data, column) {
                                 <div class="flex flex-col items-end gap-0.5">
                                     <div class="flex items-center justify-end gap-0.5">
                                         <Link :href="route('admin.employees.show', { karyawan: data.uuid })">
-                                            <Button icon="pi pi-eye" text rounded severity="secondary" aria-label="Lihat detail karyawan" />
+                                            <Button
+                                                v-tooltip.bottom="'Lihat detail karyawan.'"
+                                                icon="pi pi-eye"
+                                                text
+                                                rounded
+                                                severity="secondary"
+                                                aria-label="Lihat detail karyawan"
+                                            />
                                         </Link>
                                         <Button
                                             v-if="normalizedWhatsAppNumber(data.hp)"
+                                            v-tooltip.bottom="`Hubungi ${data.nama} melalui WhatsApp.`"
                                             icon="pi pi-whatsapp"
                                             text
                                             rounded
                                             severity="success"
                                             :aria-label="`Hubungi ${data.nama} melalui WhatsApp`"
-                                            :title="`Hubungi ${data.nama} melalui WhatsApp`"
                                             @click="openWhatsApp(data.hp)"
                                         />
                                         <Button
                                             v-if="canPrintIdCard"
+                                            v-tooltip.bottom="'Cetak ID Card karyawan 54 × 85 mm.'"
                                             icon="pi pi-id-card"
                                             text
                                             rounded
                                             severity="secondary"
                                             aria-label="Cetak ID Card karyawan"
-                                            title="Cetak ID Card 54 × 85 mm"
                                             @click="printIdCard(data)"
                                         />
                                     </div>
                                     <div v-if="canMutate || canDeleteEmployee" class="flex items-center justify-end gap-0.5">
                                         <Link v-if="canMutate" :href="route('admin.employees.edit', { karyawan: data.uuid })">
-                                            <Button icon="pi pi-pencil" text rounded severity="secondary" aria-label="Edit karyawan" />
+                                            <Button
+                                                v-tooltip.bottom="'Edit data karyawan.'"
+                                                icon="pi pi-pencil"
+                                                text
+                                                rounded
+                                                severity="secondary"
+                                                aria-label="Edit karyawan"
+                                            />
                                         </Link>
                                         <Button
                                             v-if="canDeleteEmployee"
+                                            v-tooltip.bottom="'Hapus data karyawan.'"
                                             icon="pi pi-trash"
                                             text
                                             rounded
