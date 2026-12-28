@@ -9,6 +9,8 @@ use App\Models\SpecialWorkSchedule;
 use App\Support\Attendance\AttendanceCalendarRecalculator;
 use App\Support\Attendance\CalendarOverrideWorkSchedulePreview;
 use App\Support\Attendance\CalendarOverrideWorkScheduleSynchronizer;
+use App\Support\CalendarSync\CalendarOverrideSyncService;
+use App\Support\CalendarSync\CalendarTenantConnectionRegistry;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -161,6 +163,10 @@ class CalendarOverrideController extends Controller
             &$recalculatedCount,
         ): void {
             $calendarOverride->update($validated);
+            if ($calendarOverride->sync_uuid !== null) {
+                $calendarOverride->increment('sync_revision');
+                $calendarOverride->refresh();
+            }
             $workScheduleSynchronizer->sync(
                 $calendarOverride,
                 $workHoursEnabled ? $workScheduleOverrides : [],
@@ -239,6 +245,63 @@ class CalendarOverrideController extends Controller
                 $calendarOverride,
                 $global,
             ),
+        ]);
+    }
+
+    public function syncToTenants(
+        Request $request,
+        CalendarTenantConnectionRegistry $tenants,
+        CalendarOverrideSyncService $syncService,
+    ): RedirectResponse {
+        Gate::authorize('access-developer-settings');
+
+        $validated = $request->validate([
+            'calendar_override_ids' => ['required', 'array', 'min:1', 'max:100'],
+            'calendar_override_ids.*' => [
+                'required',
+                'integer',
+                'distinct',
+                'exists:calendar_overrides,id',
+            ],
+            'target_tenants' => ['required', 'array', 'min:1'],
+            'target_tenants.*' => [
+                'required',
+                'string',
+                'distinct',
+                Rule::in(array_keys($tenants->options())),
+            ],
+        ]);
+        $overrides = CalendarOverride::query()
+            ->whereIn('id', $validated['calendar_override_ids'])
+            ->orderBy('id')
+            ->get();
+        $results = [];
+
+        foreach ($overrides as $override) {
+            $results = [
+                ...$results,
+                ...$syncService->sync(
+                    $override,
+                    array_values($validated['target_tenants']),
+                    (int) $request->user()->id,
+                ),
+            ];
+        }
+
+        $successful = collect($results)->where('status', 'synced')->count();
+        $failed = collect($results)->where('status', 'failed')->count();
+        $firstFailure = collect($results)->firstWhere('status', 'failed');
+        $failureMessage = is_array($firstFailure)
+            ? ($firstFailure['message'] ?? null)
+            : null;
+
+        return back()->with('toast', [
+            'type' => $failed === 0 ? 'success' : ($successful === 0 ? 'error' : 'warn'),
+            'title' => $failed === 0
+                ? 'Pengecualian kalender dikirim'
+                : 'Sebagian pengiriman gagal',
+            'message' => $successful.' pengiriman berhasil, '.$failed.' gagal.'
+                .($failureMessage ? ' '.$failureMessage : ''),
         ]);
     }
 

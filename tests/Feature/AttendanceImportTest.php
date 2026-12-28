@@ -1181,7 +1181,7 @@ test('attendance import deducts holiday work hours by late penalty hours', funct
         'holiday-late-deduction.xlsx',
         attendanceImportWorkbook([
             ['User ID', 'Name', 'Department', '22'],
-            [$employee->nip, 'Holiday Late Employee', 'Production', '8:04 AM'],
+            [$employee->nip, 'Holiday Late Employee', 'Production', '9:01 AM'],
             [null, null, null, '11:30 AM'],
             [null, null, null, '12:30 PM'],
             [null, null, null, '5:00 PM'],
@@ -1201,6 +1201,7 @@ test('attendance import deducts holiday work hours by late penalty hours', funct
         ->worked_hours->toBe('0.0')
         ->holiday_worked_hours->toBe('14.0')
         ->late_penalty_hours->toBeNull()
+        ->late_minutes->toBe(61)
         ->status->toBe('late');
 });
 

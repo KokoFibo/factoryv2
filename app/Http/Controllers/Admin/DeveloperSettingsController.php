@@ -22,6 +22,7 @@ use App\Support\Attendance\AttendanceBulkCorrectionService;
 use App\Support\Attendance\AttendanceCleanupService;
 use App\Support\Attendance\AttendancePolicySettings;
 use App\Support\Attendance\LeavePolicySettings;
+use App\Support\CalendarSync\CalendarTenantConnectionRegistry;
 use App\Support\MasterDataResources;
 use App\Support\Payroll\BlacklistRecoveryService;
 use App\Support\Payroll\EmployeeIdCardSettings;
@@ -54,6 +55,7 @@ class DeveloperSettingsController extends Controller
         LeavePolicySettings $leavePolicySettings,
         BlacklistRecoveryService $blacklistRecovery,
         EmployeeIdCardSettings $employeeIdCardSettings,
+        CalendarTenantConnectionRegistry $calendarSyncTenants,
     ): Response {
         Gate::authorize('access-developer-settings');
 
@@ -315,6 +317,10 @@ class DeveloperSettingsController extends Controller
                     : null,
                 'has_work_schedule_override' => $override->workSchedules->isNotEmpty(),
                 'notes' => $override->notes,
+                'sync_uuid' => $override->sync_uuid,
+                'sync_revision' => $override->sync_revision,
+                'synced_from_tenant' => $override->synced_from_tenant,
+                'last_synced_at' => $override->last_synced_at?->toIso8601String(),
             ]);
         $attendanceExemptions = PayrollAttendanceExemption::query()
             ->with('karyawan:id,nip,nama,metode_penggajian,status_karyawan')
@@ -462,6 +468,10 @@ class DeveloperSettingsController extends Controller
                     ->values()
                     ->all(),
                 'shifts' => collect(SpecialWorkSchedule::SHIFTS)
+                    ->map(fn (string $label, string $value): array => compact('value', 'label'))
+                    ->values()
+                    ->all(),
+                'syncTargets' => collect($calendarSyncTenants->options())
                     ->map(fn (string $label, string $value): array => compact('value', 'label'))
                     ->values()
                     ->all(),
