@@ -13,6 +13,8 @@ const props = defineProps({
 const confirm = useConfirm();
 const dialogVisible = ref(false);
 const editingOverride = ref(null);
+const selectedOverrides = ref([]);
+const syncDialogVisible = ref(false);
 const originalDayType = ref(null);
 const originalCompanyId = ref(null);
 const previewLoading = ref(false);
@@ -31,6 +33,10 @@ const form = useForm({
     override_work_hours: false,
     work_schedule_overrides: [],
 });
+const syncForm = useForm({
+    calendar_override_ids: [],
+    target_tenants: [],
+});
 const selectedCompanyCount = computed(() => form.company_ids?.length ?? 0);
 const isGlobalScope = computed(() => (
     editingOverride.value
@@ -47,6 +53,35 @@ const workScheduleError = computed(() => (
     || Object.entries(form.errors).find(([key]) => key.startsWith("work_schedule_overrides"))?.[1]
     || ""
 ));
+const syncTargets = computed(() => props.options.syncTargets ?? []);
+
+function openSyncDialog() {
+    if (selectedOverrides.value.length === 0) {
+        return;
+    }
+
+    syncForm.reset();
+    syncForm.clearErrors();
+    syncForm.calendar_override_ids = selectedOverrides.value.map((override) => override.id);
+    syncForm.target_tenants = [];
+    syncDialogVisible.value = true;
+}
+
+function submitSync() {
+    if (syncForm.target_tenants.length === 0) {
+        syncForm.setError("target_tenants", "Pilih minimal satu tenant tujuan.");
+        return;
+    }
+
+    syncForm.post(route("admin.developer-settings.calendar-overrides.sync-to-tenants"), {
+        preserveScroll: true,
+        onSuccess: () => {
+            syncDialogVisible.value = false;
+            selectedOverrides.value = [];
+            syncForm.reset();
+        },
+    });
+}
 
 function openCreate() {
     editingOverride.value = null;
@@ -392,14 +427,34 @@ watch(
                             atau menetapkan libur perusahaan sendiri. Scope directorate dan department sudah didukung oleh perhitungan database.
                         </p>
                     </div>
-                    <Button label="Tambah pengecualian" icon="pi pi-plus" @click="openCreate" />
+                    <div class="flex flex-wrap items-center gap-2">
+                        <Button
+                            label="Copy / kirim ke tenant"
+                            icon="pi pi-send"
+                            severity="info"
+                            outlined
+                            :disabled="selectedOverrides.length === 0"
+                            @click="openSyncDialog"
+                        />
+                        <Button label="Tambah pengecualian" icon="pi pi-plus" @click="openCreate" />
+                    </div>
                 </div>
             </template>
             <template #content>
-                <DataTable :value="props.overrides" paginator :rows="10" :rows-per-page-options="[10, 25, 50]" scrollable>
+                <DataTable
+                    v-model:selection="selectedOverrides"
+                    :value="props.overrides"
+                    data-key="id"
+                    selection-mode="multiple"
+                    paginator
+                    :rows="10"
+                    :rows-per-page-options="[10, 25, 50]"
+                    scrollable
+                >
                     <template #empty>
                         <EmptyState title="Belum ada pengecualian kalender" description="Tambahkan aturan untuk company yang tanggal liburnya berbeda." icon="pi pi-calendar" />
                     </template>
+                    <Column selection-mode="multiple" style="width: 3rem" />
                     <Column header="Tanggal" style="min-width: 120px">
                         <template #body="{ data }">{{ formatDate(data.calendar_date) }}</template>
                     </Column>
@@ -415,6 +470,9 @@ watch(
                                 </Tag>
                                 <Tag v-if="data.has_work_schedule_override" severity="info" icon="pi pi-clock">
                                     Jam kerja khusus
+                                </Tag>
+                                <Tag v-if="data.sync_uuid" severity="contrast" icon="pi pi-sync">
+                                    Tersinkron v{{ data.sync_revision }}
                                 </Tag>
                             </div>
                         </template>
@@ -752,6 +810,50 @@ watch(
                         icon="pi pi-check"
                         :loading="form.processing"
                         :disabled="previewLoading"
+                    />
+                </div>
+            </form>
+        </Dialog>
+
+        <Dialog v-model:visible="syncDialogVisible" header="Copy / kirim pengecualian ke tenant" modal class="w-full max-w-lg">
+            <form class="space-y-4" @submit.prevent="submitSync">
+                <Message severity="warn" :closable="false">
+                    {{ selectedOverrides.length }} pengecualian dipilih. Data pengecualian, jam kerja khusus,
+                    dan istirahat pada tenant tujuan akan ditimpa dengan data terbaru dari tenant ini.
+                </Message>
+                <FormField
+                    label="Tenant tujuan"
+                    :error="syncForm.errors.target_tenants || Object.values(syncForm.errors)[0]"
+                    required
+                >
+                    <div class="grid gap-2">
+                        <label
+                            v-for="target in syncTargets"
+                            :key="target.value"
+                            :for="`calendar-sync-target-${target.value}`"
+                            class="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-800"
+                        >
+                            <Checkbox
+                                v-model="syncForm.target_tenants"
+                                :input-id="`calendar-sync-target-${target.value}`"
+                                :value="target.value"
+                            />
+                            <span>{{ target.label }}</span>
+                        </label>
+                    </div>
+                </FormField>
+                <p class="text-xs leading-5 text-slate-500 dark:text-slate-400">
+                    Salinan di tenant tujuan tetap dapat diedit. Pengiriman berikutnya dari tenant mana pun
+                    akan menimpa salinan yang dipilih.
+                </p>
+                <div class="flex justify-end gap-2 pt-2">
+                    <Button type="button" label="Batal" severity="secondary" text @click="syncDialogVisible = false" />
+                    <Button
+                        type="submit"
+                        label="Kirim dan timpa"
+                        icon="pi pi-send"
+                        severity="warn"
+                        :loading="syncForm.processing"
                     />
                 </div>
             </form>

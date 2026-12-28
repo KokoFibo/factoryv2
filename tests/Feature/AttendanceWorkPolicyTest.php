@@ -444,6 +444,121 @@ test('general employee rounds each slot up before summing work hour deductions',
     ],
 ]);
 
+test('hourly first in uses hourly tolerance and deducts work from the credited start', function (
+    string $date,
+    array $punches,
+    string $expectedShift,
+    string $expectedWorkedHours,
+    string $expectedOvertimeHours,
+    int $expectedLateMinutes,
+    string $expectedNote,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload($employee, $date, $punches),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->shift->toBe($expectedShift)
+        ->status->toBe('late')
+        ->late_minutes->toBe($expectedLateMinutes)
+        ->worked_hours->toBe($expectedWorkedHours)
+        ->overtime_hours->toBe($expectedOvertimeHours)
+        ->requires_review->toBeFalse()
+        ->comparison_notes->toContain($expectedNote);
+})->with([
+    'regular day within tolerance after nine' => [
+        '2026-11-19',
+        ['09:01', '12:02', '12:53', '18:02'],
+        'day',
+        '7.0',
+        '1.0',
+        61,
+        'Jam kerja reguler: maksimum 8 jam - total potongan 1 jam (first in 1 jam) = 7 jam.',
+    ],
+    'regular day beyond tolerance after nine' => [
+        '2026-11-19',
+        ['09:04', '12:02', '12:53', '18:02'],
+        'day',
+        '6.0',
+        '1.0',
+        64,
+        'Jam kerja reguler: maksimum 8 jam - total potongan 2 jam (first in 2 jam) = 6 jam.',
+    ],
+    'regular night within tolerance after nine' => [
+        '2026-11-19',
+        ['21:01', '23:00', '00:00', '05:00'],
+        'night',
+        '7.0',
+        '0.0',
+        61,
+        'Jam kerja reguler: maksimum 8 jam - total potongan 1 jam (first in 1 jam) = 7 jam.',
+    ],
+    'friday day within tolerance after nine' => [
+        '2026-11-20',
+        ['09:01', '11:30', '13:00', '18:02'],
+        'day',
+        '6.5',
+        '1.0',
+        61,
+        'Jam kerja reguler: maksimum 7.5 jam - total potongan 1 jam (first in 1 jam) = 6.5 jam.',
+    ],
+    'saturday day within tolerance after nine' => [
+        '2026-11-21',
+        ['09:01', '11:00', '12:00', '18:00'],
+        'day',
+        '5.0',
+        '3.0',
+        61,
+        'Jam kerja reguler: maksimum 6 jam - total potongan 1 jam (first in 1 jam) = 5 jam.',
+    ],
+]);
+
+test('qc aging first in uses hourly tolerance for full-four-punch attendance', function (
+    string $firstIn,
+    string $creditedStart,
+    int $penaltyHours,
+    string $expectedWorkedHours,
+    int $expectedLateMinutes,
+) {
+    $admin = User::factory()->create(['role' => 5]);
+    $department = Department::factory()->create(['name' => 'Quality']);
+    $position = Jabatan::factory()->create(['name' => 'QC Aging Staff']);
+    $employee = Karyawan::factory()->create([
+        'department_id' => $department->id,
+        'jabatan_id' => $position->id,
+        'metode_penggajian' => PayrollMethod::Hourly->value,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-19',
+                [$firstIn, '11:00', '12:00', '17:00'],
+            ),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->schedule_profile->toBe('qc_aging')
+        ->status->toBe('late')
+        ->late_minutes->toBe($expectedLateMinutes)
+        ->worked_hours->toBe($expectedWorkedHours)
+        ->comparison_notes->toContain(
+            "QC Aging: first in melewati toleransi; jam mulai diakui {$creditedStart}, jam kerja reguler dipotong {$penaltyHours} jam.",
+        );
+})->with([
+    'within tolerance after nine' => ['09:01', '09:00', 1, '7.0', 61],
+    'beyond tolerance after nine' => ['09:04', '10:00', 2, '6.0', 64],
+]);
+
 test('QC Aging non-monthly deducts the rounded duration of late and early slots', function () {
     $admin = User::factory()->create(['role' => 5]);
     $department = Department::factory()->create(['name' => 'Quality']);
@@ -800,6 +915,7 @@ test('hourly partial punch pairs use credited first or second start and require 
     'afternoon second in beyond tolerance uses next hour' => ['2026-11-19', [null, null, '13:04', '17:00'], '3.0', 0],
     'first in within tolerance uses schedule start' => ['2026-11-19', ['08:03', '10:45', null, null], '2.0', 0],
     'first in beyond tolerance uses next hour' => ['2026-11-19', ['08:15', '10:45', null, null], '1.0', 15],
+    'first in and first out only keeps legacy work rounding' => ['2026-11-19', ['09:01', '12:00', null, null], '2.0', 61],
 ]);
 
 test('second in and second out use the nearest break, credited start, and checkout overtime', function (
@@ -1273,6 +1389,50 @@ test('hourly employee with two endpoint punches uses special schedule maximum wi
         ->requires_review->toBeFalse();
 });
 
+test('first in rounding follows a full-four-punch Ramadan schedule', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+    $specialSchedule = SpecialWorkSchedule::factory()->create([
+        'name' => 'Jadwal Ramadan Uji',
+        'starts_on' => '2027-02-10',
+        'ends_on' => '2027-02-10',
+        'schedule_profile' => 'general',
+        'day_type' => 'sunday_thursday',
+        'shift' => 'day',
+        'check_in' => '09:00:00',
+        'check_out' => '16:00:00',
+        'check_out_day_offset' => 0,
+        'standard_work_hours' => 6,
+        'expected_punch_count' => 4,
+    ]);
+    $specialSchedule->breaks()->create([
+        'sequence' => 1,
+        'break_out' => '12:00',
+        'break_in' => '13:00',
+    ]);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2027-02-10',
+                ['10:01', '12:00', '13:00', '16:00'],
+            ),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->schedule_profile->toBe('general')
+        ->status->toBe('late')
+        ->late_minutes->toBe(61)
+        ->worked_hours->toBe('5.0')
+        ->comparison_notes->toContain(
+            'Jam kerja reguler: maksimum 6 jam - total potongan 1 jam (first in 1 jam) = 5 jam.',
+        )
+        ->comparison_notes->toContain('Menggunakan jadwal khusus: Jadwal Ramadan Uji.');
+});
+
 test('new employee policy still maps hours into holiday fields on a national holiday', function () {
     $admin = User::factory()->create(['role' => 5]);
     $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
@@ -1288,17 +1448,61 @@ test('new employee policy still maps hours into holiday fields on a national hol
             attendancePolicyPayload(
                 $employee,
                 '2026-11-20',
-                ['08:00', '11:30', '13:00', '15:30'],
+                ['09:01', '11:00', '12:00', '17:00'],
             ),
         )
         ->assertRedirect();
 
     expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
         ->worked_hours->toBe('0.0')
-        ->holiday_worked_hours->toBe('10.0')
+        ->holiday_worked_hours->toBe('14.0')
         ->overtime_hours->toBe('0.0')
+        ->status->toBe('late')
+        ->late_minutes->toBe(61)
         ->is_holiday_pay->toBeTrue()
         ->requires_review->toBeFalse();
+});
+
+test('first in rounding follows the working schedule from a calendar override', function () {
+    $admin = User::factory()->create(['role' => 5]);
+    $company = Company::factory()->create();
+    $employee = attendancePolicyEmployee(OutsourceType::Os, PayrollMethod::Hourly);
+    $employee->update(['company_id' => $company->id]);
+    NationalHoliday::factory()->create([
+        'name' => 'Libur Nasional Uji',
+        'starts_on' => '2026-11-20',
+        'ends_on' => '2026-11-20',
+    ]);
+    $override = CalendarOverride::factory()->create([
+        'company_id' => $company->id,
+        'calendar_date' => '2026-11-20',
+        'name' => 'Jumat tetap bekerja',
+        'is_holiday_pay' => false,
+        'schedule_day_type' => 'friday',
+    ]);
+
+    $this->actingAs($admin)
+        ->put(
+            route('admin.attendance.update-inline'),
+            attendancePolicyPayload(
+                $employee,
+                '2026-11-20',
+                ['09:01', '11:30', '13:00', '18:02'],
+            ),
+        )
+        ->assertRedirect();
+
+    expect(AttendanceRecord::query()->where('karyawan_id', $employee->id)->firstOrFail())
+        ->calendar_override_id->toBe($override->id)
+        ->is_holiday_pay->toBeFalse()
+        ->status->toBe('late')
+        ->late_minutes->toBe(61)
+        ->worked_hours->toBe('6.5')
+        ->overtime_hours->toBe('1.0')
+        ->holiday_worked_hours->toBe('0.0')
+        ->comparison_notes->toContain(
+            'Jam kerja reguler: maksimum 7.5 jam - total potongan 1 jam (first in 1 jam) = 6.5 jam.',
+        );
 });
 
 test('calendar exception replaces national holiday treatment for the new employee policy', function () {

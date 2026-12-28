@@ -18,6 +18,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'is_holiday_pay',
     'schedule_day_type',
     'notes',
+    'sync_uuid',
+    'sync_revision',
+    'synced_from_tenant',
+    'last_synced_at',
 ])]
 class CalendarOverride extends Model
 {
@@ -31,6 +35,8 @@ class CalendarOverride extends Model
         return [
             'calendar_date' => 'date',
             'is_holiday_pay' => 'boolean',
+            'sync_revision' => 'integer',
+            'last_synced_at' => 'datetime',
         ];
     }
 

@@ -709,11 +709,10 @@ class AttendanceTimeCalculator
                 $notes[] = 'Jendela istirahat tidak cocok dengan pedoman jadwal; wajib review.';
             }
         } else {
-            $creditedFirstStart = $this->creditedStart(
+            $creditedFirstStart = $this->creditedFirstInStart(
                 $schedule->expectedCheckIn,
                 $firstIn,
                 $toleranceMinutes,
-                'first in',
                 $notes,
             );
             $regularLastOut = $this->minimum($secondOut, $regularEnd);
@@ -867,6 +866,29 @@ class AttendanceTimeCalculator
         }
 
         $notes[] = "Terlambat {$slotLabel}; jam mulai diakui {$rounded->format('H:i')}.";
+
+        return $rounded;
+    }
+
+    /**
+     * @param  list<string>  $notes
+     */
+    private function creditedFirstInStart(
+        CarbonImmutable $expected,
+        CarbonImmutable $actual,
+        int $toleranceMinutes,
+        array &$notes,
+    ): CarbonImmutable {
+        $hourStart = $actual->startOfHour();
+        $secondsAfterHour = $actual->getTimestamp() - $hourStart->getTimestamp();
+        $rounded = $secondsAfterHour <= $toleranceMinutes * 60
+            ? $hourStart
+            : $hourStart->addHour();
+        $rounded = $this->maximum($expected, $rounded);
+
+        if ($rounded->greaterThan($expected)) {
+            $notes[] = "Terlambat first in; jam mulai diakui {$rounded->format('H:i')}.";
+        }
 
         return $rounded;
     }
@@ -1463,13 +1485,11 @@ class AttendanceTimeCalculator
             return $workedHours;
         }
 
-        $roundingNotes = [];
-        $creditedStart = $this->creditedStart(
+        $creditedStart = $this->creditedFirstInStart(
             $schedule->expectedCheckIn,
             $firstIn,
             $toleranceMinutes,
-            'first in',
-            $roundingNotes,
+            $notes,
         );
         $latenessHours = $this->hoursBetween($schedule->expectedCheckIn, $creditedStart);
 
@@ -1638,14 +1658,23 @@ class AttendanceTimeCalculator
             'second_in' => 0,
             'second_out' => 0,
         ];
+        $roundingNotes = [];
 
-        if (
-            $firstIn !== null
-            && $firstIn->greaterThan($schedule->expectedCheckIn->addMinutes($toleranceMinutes))
-        ) {
-            $penalty['first_in'] = $this->ceilHoursBetween(
+        if ($firstIn !== null) {
+            $creditedStart = $this->creditedFirstInStart(
                 $schedule->expectedCheckIn,
                 $firstIn,
+                $toleranceMinutes,
+                $roundingNotes,
+            );
+        } else {
+            $creditedStart = $schedule->expectedCheckIn;
+        }
+
+        if ($creditedStart->greaterThan($schedule->expectedCheckIn)) {
+            $penalty['first_in'] = $this->ceilHoursBetween(
+                $schedule->expectedCheckIn,
+                $creditedStart,
             );
         }
 
